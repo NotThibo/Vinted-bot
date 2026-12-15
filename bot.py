@@ -9,33 +9,85 @@ DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK")
 SEEN_FILE = "seen.json"
 
 # ==============================================================================
-# TA LISTE DE RECHERCHES
+# TA LISTE COMPLÈTE DE RECHERCHES (100 % Français, seuils légèrement sous cote)
 # ==============================================================================
 RECHERCHES = [
+    # --- UPC ---
     {
         "nom": "UPC Méga-Dracaufeu X-ex (Flammes Fantasmagoriques)",
         "query": "UPC Dracaufeu Flammes Fantasmagoriques",
-        "prix_max": 145,
+        "prix_max": 170,
         "mots_obligatoires": ["upc", "dracaufeu"],
     },
     {
         "nom": "UPC Sulfura-ex Team Rocket",
         "query": "UPC Sulfura",
-        "prix_max": 160,
+        "prix_max": 190,
         "mots_obligatoires": ["upc", "sulfura"],
     },
+    # --- ETB ---
     {
-        "nom": "ETB Flammes Fantasmagoriques",
+        "nom": "ETB Flammes Fantasmagoriques (ME02)",
         "query": "ETB Flammes Fantasmagoriques",
-        "prix_max": 70,
+        "prix_max": 90,
         "mots_obligatoires": ["etb", "flammes"],
+    },
+    {
+        "nom": "ETB Rivalités Destinées (EV10)",
+        "query": "ETB Rivalites Destinees",
+        "prix_max": 115,
+        "mots_obligatoires": ["etb", "rivalit"],
+    },
+    {
+        "nom": "ETB Méga-Évolution (ME01 — Lucario / Gardevoir)",
+        "query": "ETB Mega Evolution",
+        "prix_max": 90,
+        "mots_obligatoires": ["etb", "evolution"],
+    },
+    {
+        "nom": "ETB Évolutions Prismatiques (EV8.5)",
+        "query": "ETB Evolutions Prismatiques",
+        "prix_max": 125,
+        "mots_obligatoires": ["etb", "prismatiq"],
+    },
+    {
+        "nom": "ETB 30ᵉ Anniversaire (Pikachu)",
+        "query": "ETB 30 ans Pokemon",
+        "prix_max": 120,
+        "mots_obligatoires": ["etb", "30"],
+    },
+    # --- BUNDLES ---
+    {
+        "nom": "Bundle Évolutions Prismatiques (6 boosters)",
+        "query": "Bundle Evolutions Prismatiques",
+        "prix_max": 55,
+        "mots_obligatoires": ["bundle", "prismatiq"],
+    },
+    {
+        "nom": "Bundle 151 (EV3.5 — 6 boosters)",
+        "query": "Bundle 151 Pokemon",
+        "prix_max": 75,
+        "mots_obligatoires": ["bundle", "151"],
+    },
+    {
+        "nom": "Bundle Flammes Fantasmagoriques (6 boosters)",
+        "query": "Bundle Flammes Fantasmagoriques",
+        "prix_max": 38,
+        "mots_obligatoires": ["bundle", "flammes"],
     },
 ]
 
+# Mots exclus : accessoires/boîtes vides + langues étrangères (focus 100 % FR)
 MOTS_EXCLUS = [
+    # Faux positifs & accessoires
     "vide", "empty", "sleeve", "protege", "protège", "booster seul",
     "code", "online", "proxy", "carte seule", "promo seule", "dés", "jeton",
-    "livret", "classeur", "affiche", "poster", "acrylique", "protection"
+    "livret", "classeur", "affiche", "poster", "acrylique", "protection",
+    "boitier", "boîtier", "display case",
+    # Langues étrangères (on garde uniquement le Français)
+    "english", "anglais", "anglaise", " us ", "(us)", "[us]", " uk ", "(uk)",
+    "japonais", "japonaise", "jap", "jpn", "coreen", "coréen", "kr",
+    "espagnol", "esp", "italien", "ita", "allemand", "ger", "deu", "chinois"
 ]
 
 
@@ -47,9 +99,21 @@ def charger_vus():
 
 
 def sauvegarder_vus(vus):
-    liste = list(vus)[-1000:]
+    liste = list(vus)[-2500:]
     with open(SEEN_FILE, "w", encoding="utf-8") as f:
         json.dump(liste, f, indent=2)
+
+
+def normaliser_texte(texte):
+    remplacements = {
+        "é": "e", "è": "e", "ê": "e", "ë": "e",
+        "à": "a", "â": "a", "î": "i", "ï": "i",
+        "ô": "o", "ù": "u", "û": "u", "ç": "c",
+    }
+    t = f" {texte.lower()} "
+    for k, v in remplacements.items():
+        t = t.replace(k, v)
+    return t
 
 
 def envoyer_discord(recherche, titre, prix, url, photo=""):
@@ -59,14 +123,14 @@ def envoyer_discord(recherche, titre, prix, url, photo=""):
         url = "https://www.vinted.fr" + url
 
     embed = {
-        "title": f"🚨 {titre} — {prix:.2f} €",
+        "title": f"🚨 [FR] {titre} — {prix:.2f} €",
         "url": url,
         "color": 3066993,
         "fields": [
             {"name": "🎯 Recherche", "value": recherche["nom"], "inline": False},
             {"name": "💰 Prix trouvé", "value": f"**{prix:.2f} €** (Max : {recherche['prix_max']} €)", "inline": True},
         ],
-        "footer": {"text": "Vinted Pokémon Sniper • Clique sur le titre pour ouvrir"},
+        "footer": {"text": "Vinted Pokémon Sniper FR • Clique sur le titre pour ouvrir"},
     }
     if photo:
         embed["thumbnail"] = {"url": photo}
@@ -86,7 +150,6 @@ def scanner():
         )
         page = context.new_page()
 
-        # Ouverture de Vinted + fermeture éventuelle de la bannière cookies
         page.goto("https://www.vinted.fr/", wait_until="domcontentloaded", timeout=30000)
         page.wait_for_timeout(2000)
         try:
@@ -119,14 +182,13 @@ def scanner():
             url_recherche = f"https://www.vinted.fr/catalog?{params}"
 
             try:
-                page.goto(url_recherche, wait_until="networkidle", timeout=30000)
-                page.wait_for_timeout(2000)
+                page.goto(url_recherche, wait_until="domcontentloaded", timeout=30000)
+                page.wait_for_timeout(4000)
             except Exception as e:
-                print(f"  -> Timeout/info chargement : {e}")
+                print(f"  -> Info chargement : {e}")
 
             page.remove_listener("response", intercepter_reponse)
 
-            # Secours DOM si l'API n'a pas été interceptée directement
             if not items_interceptes:
                 cartes = page.locator('[data-testid*="grid-item"]').all()
                 print(f"  -> {len(cartes)} cartes détectées dans le DOM.")
@@ -157,10 +219,11 @@ def scanner():
                     continue
 
                 titre = item.get("title", "")
-                titre_min = titre.lower()
-                if any(mot in titre_min for mot in MOTS_EXCLUS):
+                titre_norm = normaliser_texte(titre)
+
+                if any(normaliser_texte(mot) in titre_norm for mot in MOTS_EXCLUS):
                     continue
-                if not all(mot in titre_min for mot in r["mots_obligatoires"]):
+                if not all(normaliser_texte(mot) in titre_norm for mot in r["mots_obligatoires"]):
                     continue
 
                 prix_raw = item.get("price", {})
@@ -168,7 +231,7 @@ def scanner():
                 photo = item.get("photo", {}).get("url", "") if isinstance(item.get("photo"), dict) else ""
 
                 if prix <= r["prix_max"]:
-                    print(f"  -> PÉPITE TROUVÉE : {titre} à {prix} €")
+                    print(f"  -> BON PLAN FR TROUVÉ : {titre} à {prix} €")
                     envoyer_discord(r, titre, prix, item.get("url", ""), photo)
                     nouveaux_vus.add(item_id)
                     time.sleep(1)
