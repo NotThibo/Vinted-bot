@@ -289,3 +289,32 @@ def scanner():
 
                 titre = item.get("title", "")
                 titre_norm = normaliser_texte(titre)
+
+                # Vérifie les mots exclus avec limites de mots exactes
+                if any(f" {normaliser_texte(mot).strip()} " in titre_norm for mot in MOTS_EXCLUS):
+                    continue
+                if not correspond_criteres(titre_norm, r["groupes_mots"]):
+                    continue
+
+                prix_raw = item.get("price", {})
+                prix = float(prix_raw.get("amount", 9999)) if isinstance(prix_raw, dict) else float(prix_raw)
+                photo = item.get("photo", {}).get("url", "") if isinstance(item.get("photo"), dict) else ""
+
+                if prix_min <= prix <= r["prix_max"]:
+                    print(f"  -> BON PLAN POKÉMON FR TROUVÉ : {titre} à {prix} €")
+                    envoyer_discord(r, titre, prix, item.get("url", ""), photo)
+                    nouveaux_vus.add(item_id)
+                    time.sleep(1)
+
+            time.sleep(1.5)
+
+        browser.close()
+
+    sauvegarder_vus(nouveaux_vus)
+
+
+if __name__ == "__main__":
+    scanner()
+
+                titre = item.get("title", "")
+                titre_norm = normaliser_texte(titre)
