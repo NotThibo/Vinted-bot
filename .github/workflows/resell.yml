@@ -1,0 +1,43 @@
+name: Scan Resell Vinted (Gaming, Apple, LEGO, One Piece, LoL)
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: resell-scan
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  scan-resell:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Installer Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Installer les dépendances et Chromium
+        run: |
+          pip install -r requirements.txt
+          playwright install chromium --with-deps
+
+      - name: Lancer le scan Resell Vinted
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          DISCORD_WEBHOOK_RESELL: ${{ secrets.DISCORD_WEBHOOK_RESELL }}
+        run: python resell_bot.py
+
+      - name: Sauvegarder l'historique Resell
+        run: |
+          git config user.name "VintedBot"
+          git config user.email "bot@users.noreply.github.com"
+          git add resell_seen.json
+          git diff --staged --quiet || (git commit -m "chore: update resell seen items" && git pull --rebase && git push)
