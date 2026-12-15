@@ -245,4 +245,59 @@ def scanner():
 
                         titre_dom = (
                             lien_el.get_attribute("title")
-                            or (carte.locator("img").first.get_attribute("alt") if carte.locator("img").count
+                            or (carte.locator("img").first.get_attribute("alt") if carte.locator("img").count() > 0 else "")
+                            or ""
+                        )
+                        if not titre_dom and "/items/" in lien:
+                            slug = lien.split("/items/")[-1].split("?")[0]
+                            titre_dom = re.sub(r"^\d+-", "", slug).replace("-", " ")
+
+                        texte = carte.inner_text()
+                        m_prix = re.search(r"(\d+[.,]\d{2})\s*€", texte)
+                        photo_dom = carte.locator("img").first.get_attribute("src") if carte.locator("img").count() > 0 else ""
+
+                        if titre_dom and m_prix:
+                            prix_val = float(m_prix.group(1).replace(",", "."))
+                            item_id = lien.split("/items/")[-1].split("-")[0]
+                            items_interceptes.append({
+                                "id": item_id,
+                                "title": titre_dom,
+                                "price": {"amount": prix_val},
+                                "url": lien,
+                                "photo": {"url": photo_dom},
+                            })
+                    except Exception:
+                        pass
+
+            for item in items_interceptes:
+                item_id = str(item.get("id"))
+                if item_id in nouveaux_vus:
+                    continue
+
+                titre = item.get("title", "")
+                titre_norm = normaliser_texte(titre)
+
+                if any(f" {normaliser_texte(mot).strip()} " in titre_norm for mot in MOTS_EXCLUS):
+                    continue
+                if not correspond_criteres(titre_norm, r["groupes_mots"]):
+                    continue
+
+                prix_raw = item.get("price", {})
+                prix = float(prix_raw.get("amount", 9999)) if isinstance(prix_raw, dict) else float(prix_raw)
+                photo = item.get("photo", {}).get("url", "") if isinstance(item.get("photo"), dict) else ""
+
+                if prix_min <= prix <= r["prix_max"]:
+                    print(f"  -> BON PLAN POKÉMON FR TROUVÉ : {titre} à {prix} €")
+                    envoyer_discord(r, titre, prix, item.get("url", ""), photo)
+                    nouveaux_vus.add(item_id)
+                    time.sleep(1)
+
+            time.sleep(1.5)
+
+        browser.close()
+
+    sauvegarder_vus(nouveaux_vus)
+
+
+if __name__ == "__main__":
+    scanner()
