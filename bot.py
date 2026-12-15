@@ -1,6 +1,5 @@
 import json
 import os
-import re
 import time
 import urllib.parse
 from curl_cffi import requests
@@ -61,6 +60,8 @@ def envoyer_discord(recherche, item, prix):
     if url.startswith("/"):
         url = "https://www.vinted.fr" + url
     photo = item.get("photo", {}).get("url", "") if isinstance(item.get("photo"), dict) else ""
+    vendeur = item.get("user", {}).get("login", "Inconnu") if isinstance(item.get("user"), dict) else "Inconnu"
+    etat = item.get("status", "Neuf")
 
     embed = {
         "title": f"🚨 {titre} — {prix:.2f} €",
@@ -69,6 +70,8 @@ def envoyer_discord(recherche, item, prix):
         "fields": [
             {"name": "🎯 Recherche", "value": recherche["nom"], "inline": False},
             {"name": "💰 Prix trouvé", "value": f"**{prix:.2f} €** (Max : {recherche['prix_max']} €)", "inline": True},
+            {"name": "📦 État", "value": str(etat), "inline": True},
+            {"name": "👤 Vendeur", "value": str(vendeur), "inline": True},
         ],
         "footer": {"text": "Vinted Pokémon Sniper • Clique sur le titre pour ouvrir"},
     }
@@ -78,50 +81,18 @@ def envoyer_discord(recherche, item, prix):
     requests.post(DISCORD_WEBHOOK, json={"embeds": [embed]}, timeout=10)
 
 
-def extraire_items_depuis_html(html):
-    items = []
-    # Déséchappement des guillemets Next.js (\" -> ")
-    clean_html = html.replace('\\"', '"')
-
-    # Recherche de tous les liens d'articles /items/123456-titre et leur prix associé
-    liens = re.findall(r'href="(/items/(\d+)-[^"]+)"', clean_html)
-    vus_local = set()
-
-    for chemin, item_id in liens:
-        if item_id in vus_local:
-            continue
-        vus_local.add(item_id)
-
-        # On regarde autour de l'ID dans le HTML pour extraire titre et prix
-        pos = clean_html.find(f"/items/{item_id}")
-        extrait = clean_html[max(0, pos - 600):pos + 800]
-
-        m_titre = re.search(r'"title":"([^"]{4,150})"', extrait)
-        m_prix = re.search(r'"amount":"([\d.]+)"', extrait) or re.search(r'(\d+[.,]\d{2})\s*€', extrait)
-
-        if m_titre and m_prix:
-            titre = m_titre.group(1)
-            prix_str = m_prix.group(1).replace(",", ".")
-            items.append({
-                "id": item_id,
-                "title": titre,
-                "price": {"amount": prix_str},
-                "url": "https://www.vinted.fr" + chemin,
-            })
-
-    return items
-
-
 def scanner():
     vus = charger_vus()
     nouveaux_vus = set(vus)
 
     session = requests.Session(impersonate="chrome")
     session.headers.update({
+        "Accept": "application/json, text/plain, */*",
         "Accept-Language": "fr-FR,fr;q=0.9",
-        "Referer": "https://www.vinted.fr/",
+        "Referer": "https://www.vinted.fr/catalog",
     })
 
+    # 1. Visite de l'accueil pour récupérer les cookies de session valides
     home = session.get("https://www.vinted.fr/", timeout=20)
     print(f"Connexion accueil Vinted : HTTP {home.status_code}")
 
@@ -131,19 +102,21 @@ def scanner():
             "search_text": r["query"],
             "price_to": r["prix_max"],
             "order": "newest_first",
+            "per_page": 20,
             "status_ids[]": [6, 1],
         }, doseq=True)
 
-        web_url = f"https://www.vinted.fr/catalog?{params}"
+        api_url = f"https://www.vinted.fr/api/v2/catalog/items?{params}"
 
         try:
-            resp = session.get(web_url, timeout=20)
-            print(f"  -> Statut page catalogue : HTTP {resp.status_code}")
+            resp = session.get(api_url, timeout=20)
+            print(f"  -> Statut API : HTTP {resp.status_code}")
             if resp.status_code != 200:
                 continue
 
-            items = extraire_items_depuis_html(resp.text)
-            print(f"  -> {len(items)} annonces trouvées sur la page.")
+            data = resp.json()
+            items = data.get("items", [])
+            print(f"  -> {len(items)} annonces récupérées sur Vinted.")
 
             for item in items:
                 item_id = str(item.get("id"))
