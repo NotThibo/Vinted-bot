@@ -8,20 +8,13 @@ from playwright.sync_api import sync_playwright
 
 DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK")
 SEEN_FILE = "seen.json"
-RATIO_PLANCHER = 0.50  # Anti-arnaque : ignore tout ce qui est à moins de 50 % du seuil max
+RATIO_PLANCHER = 0.50
 
-# ==============================================================================
-# SYNONYMES POUR ÉLARGIR LA DÉTECTION (UPC, ETB, BUNDLE)
-# ==============================================================================
 FORMAT_UPC = ["upc", "ultra premium", "ultrapremium"]
 FORMAT_ETB = ["etb", "coffret dresseur", "elite trainer", "trainer box"]
 FORMAT_BUNDLE = ["bundle", "6 boosters", "six boosters"]
 
-# ==============================================================================
-# TA LISTE DE RECHERCHES UNITAIRES (14 ITEMS, PRODUITS POKÉMON EN FRANÇAIS)
-# ==============================================================================
 RECHERCHES = [
-    # --- UPC ---
     {
         "nom": "UPC Méga-Dracaufeu X-ex (Flammes Fantasmagoriques)",
         "query": "Dracaufeu",
@@ -40,7 +33,6 @@ RECHERCHES = [
         "prix_max": 215,
         "groupes_mots": [FORMAT_UPC, ["transcendant"]],
     },
-    # --- ETB ---
     {
         "nom": "ETB Flammes Fantasmagoriques (ME02)",
         "query": "Flammes Fantasmagoriques",
@@ -77,7 +69,6 @@ RECHERCHES = [
         "prix_max": 195,
         "groupes_mots": [FORMAT_ETB, ["151"]],
     },
-    # --- BUNDLES ---
     {
         "nom": "Bundle Rivalités Destinées (EV10 — 6 boosters)",
         "query": "Rivalites Destinees",
@@ -110,7 +101,6 @@ RECHERCHES = [
     },
 ]
 
-# Mots exclus : boîtes vides, accessoires, lots et produits en langue étrangère
 MOTS_EXCLUS = [
     "vide", "empty", "sleeve", "protege", "protège", "booster seul",
     "code", "online", "proxy", "carte seule", "promo seule", "dés", "jeton",
@@ -150,4 +140,109 @@ def sauvegarder_vus(vus):
 def normaliser_texte(texte):
     remplacements = {
         "é": "e", "è": "e", "ê": "e", "ë": "e",
-        "à": "a",
+        "à": "a", "â": "a", "î": "i", "ï": "i",
+        "ô": "o", "ù": "u", "û": "u", "ç": "c",
+    }
+    t = re.sub(r"[^a-z0-9éèêëàâîïôùûüç-]+", " ", texte.lower())
+    for k, v in remplacements.items():
+        t = t.replace(k, v)
+    return f" {t.strip()} "
+
+
+def correspond_criteres(titre_norm, groupes_mots):
+    for groupe in groupes_mots:
+        if not any(normaliser_texte(variante).strip() in titre_norm for variante in groupe):
+            return False
+    return True
+
+
+def envoyer_discord(recherche, titre, prix, url, photo=""):
+    if not DISCORD_WEBHOOK:
+        return
+    if url.startswith("/"):
+        url = "https://www.vinted.fr" + url
+
+    prix_estime_ttc = prix * 1.05 + 5.20
+
+    embed = {
+        "title": f"🇫🇷 [Pokémon FR] {titre} — {prix:.2f} €",
+        "url": url,
+        "color": 3066993,
+        "fields": [
+            {"name": "🎯 Recherche", "value": recherche["nom"], "inline": False},
+            {"name": "💰 Prix affiché", "value": f"**{prix:.2f} €** (Max : {recherche['prix_max']} €)", "inline": True},
+            {"name": "🧾 Coût livré estimé", "value": f"~**{prix_estime_ttc:.2f} €**", "inline": True},
+        ],
+        "footer": {"text": "Vinted Pokémon Sniper • Édition Française uniquement (Tous vendeurs EU)"},
+    }
+    if photo:
+        embed["thumbnail"] = {"url": photo}
+
+    requests.post(DISCORD_WEBHOOK, json={"embeds": [embed]}, timeout=10)
+
+
+def scanner():
+    vus = charger_vus()
+    nouveaux_vus = set(vus)
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        context = browser.new_context(
+            locale="fr-FR",
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        )
+        page = context.new_page()
+
+        page.goto("https://www.vinted.fr/", wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_timeout(1500)
+        try:
+            page.locator("#onetrust-accept-btn-handler").click(timeout=2500)
+        except Exception:
+            pass
+
+        for r in RECHERCHES:
+            prix_min = round(r["prix_max"] * RATIO_PLANCHER, 2)
+            print(f"Scan Pokémon FR : {r['nom']} ({prix_min} € – {r['prix_max']} €)...")
+            items_interceptes = []
+
+            def intercepter_reponse(response):
+                if "/catalog/items" in response.url and response.status == 200:
+                    try:
+                        data = response.json()
+                        if "items" in data:
+                            items_interceptes.extend(data["items"])
+                    except Exception:
+                        pass
+
+            page.on("response", intercepter_reponse)
+
+            params = urllib.parse.urlencode({
+                "search_text": r["query"],
+                "price_from": int(prix_min),
+                "price_to": r["prix_max"],
+                "order": "newest_first",
+                "status_ids[]": [6, 1],
+            }, doseq=True)
+
+            url_recherche = f"https://www.vinted.fr/catalog?{params}"
+
+            try:
+                page.goto(url_recherche, wait_until="domcontentloaded", timeout=30000)
+                page.wait_for_timeout(3000)
+            except Exception as e:
+                print(f"  -> Info chargement : {e}")
+
+            page.remove_listener("response", intercepter_reponse)
+
+            if not items_interceptes:
+                cartes = page.locator('[data-testid*="grid-item"]').all()
+                for carte in cartes:
+                    try:
+                        lien_el = carte.locator('a[href*="/items/"]').first
+                        lien = lien_el.get_attribute("href") or ""
+                        if not lien:
+                            continue
+
+                        titre_dom = (
+                            lien_el.get_attribute("title")
+                            or (carte.locator("img").first.get_attribute("alt") if carte.locator("img").count
