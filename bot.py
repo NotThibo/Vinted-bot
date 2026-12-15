@@ -8,6 +8,7 @@ from playwright.sync_api import sync_playwright
 
 DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK")
 SEEN_FILE = "seen.json"
+RATIO_PLANCHER = 0.50  # Ignore tout item à moins de 50 % du seuil max (anti-arnaque / boîtes vides)
 
 # ==============================================================================
 # SYNONYMES POUR ÉLARGIR LA DÉTECTION (UPC, ETB, BUNDLE, LOTS)
@@ -108,7 +109,7 @@ RECHERCHES = [
         "prix_max": 50,
         "groupes_mots": [FORMAT_BUNDLE, ["flammes", "fantasmagorique"]],
     },
-    # --- LOTS SCELLÉS (Opportunités multi-produits) ---
+    # --- LOTS SCELLÉS ---
     {
         "nom": "📦 LOT d'ETB Pokémon",
         "query": "Lot ETB Pokemon",
@@ -182,8 +183,9 @@ def envoyer_discord(recherche, titre, prix, url, photo=""):
     if url.startswith("/"):
         url = "https://www.vinted.fr" + url
 
-    couleur = 10181046 if recherche.get("est_lot") else 3066993  # Violet pour les lots, Vert pour l'unitaire
+    couleur = 10181046 if recherche.get("est_lot") else 3066993
     prefixe = "📦 [LOT FR]" if recherche.get("est_lot") else "🚨 [FR]"
+    prix_estime_ttc = prix * 1.05 + 5.20  # Estimation protection acheteurs (~5%) + port (~4.50€) + 0.70€
 
     embed = {
         "title": f"{prefixe} {titre} — {prix:.2f} €",
@@ -191,9 +193,10 @@ def envoyer_discord(recherche, titre, prix, url, photo=""):
         "color": couleur,
         "fields": [
             {"name": "🎯 Recherche", "value": recherche["nom"], "inline": False},
-            {"name": "💰 Prix trouvé", "value": f"**{prix:.2f} €** (Max : {recherche['prix_max']} €)", "inline": True},
+            {"name": "💰 Prix affiché", "value": f"**{prix:.2f} €** (Max : {recherche['prix_max']} €)", "inline": True},
+            {"name": "🧾 Coût livré estimé", "value": f"~**{prix_estime_ttc:.2f} €**", "inline": True},
         ],
-        "footer": {"text": "Vinted Pokémon Sniper FR • Scan toutes les 5 min"},
+        "footer": {"text": "Vinted Pokémon Sniper FR • Filtre anti-arnaque (-50%) actif"},
     }
     if photo:
         embed["thumbnail"] = {"url": photo}
@@ -221,7 +224,8 @@ def scanner():
             pass
 
         for r in RECHERCHES:
-            print(f"Scan : {r['nom']} (max {r['prix_max']} €)...")
+            prix_min = round(r["prix_max"] * RATIO_PLANCHER, 2)
+            print(f"Scan : {r['nom']} ({prix_min} € – {r['prix_max']} €)...")
             items_interceptes = []
 
             def intercepter_reponse(response):
@@ -237,6 +241,7 @@ def scanner():
 
             params = urllib.parse.urlencode({
                 "search_text": r["query"],
+                "price_from": int(prix_min),
                 "price_to": r["prix_max"],
                 "order": "newest_first",
                 "status_ids[]": [6, 1],
@@ -307,7 +312,7 @@ def scanner():
                 prix = float(prix_raw.get("amount", 9999)) if isinstance(prix_raw, dict) else float(prix_raw)
                 photo = item.get("photo", {}).get("url", "") if isinstance(item.get("photo"), dict) else ""
 
-                if prix <= r["prix_max"]:
+                if prix_min <= prix <= r["prix_max"]:
                     print(f"  -> BON PLAN FR TROUVÉ : {titre} à {prix} €")
                     envoyer_discord(r, titre, prix, item.get("url", ""), photo)
                     nouveaux_vus.add(item_id)
