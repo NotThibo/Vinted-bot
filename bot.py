@@ -8,18 +8,17 @@ from playwright.sync_api import sync_playwright
 
 DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK")
 SEEN_FILE = "seen.json"
-RATIO_PLANCHER = 0.50  # Ignore tout item à moins de 50 % du seuil max (anti-arnaque / boîtes vides)
+RATIO_PLANCHER = 0.50  # Anti-arnaque : ignore tout ce qui est à moins de 50 % du seuil max
 
 # ==============================================================================
-# SYNONYMES POUR ÉLARGIR LA DÉTECTION (UPC, ETB, BUNDLE, LOTS)
+# SYNONYMES POUR ÉLARGIR LA DÉTECTION (UPC, ETB, BUNDLE)
 # ==============================================================================
 FORMAT_UPC = ["upc", "ultra premium", "ultrapremium"]
 FORMAT_ETB = ["etb", "coffret dresseur", "elite trainer", "trainer box"]
 FORMAT_BUNDLE = ["bundle", "6 boosters", "six boosters"]
-FORMAT_LOT = ["lot ", "lots ", "pack de 2", "x2", "x3", "duo "]
 
 # ==============================================================================
-# TA LISTE COMPLÈTE DE RECHERCHES (14 items unitaires + 3 recherches de LOTS)
+# TA LISTE DE RECHERCHES UNITAIRES (14 ITEMS, PRODUITS POKÉMON EN FRANÇAIS)
 # ==============================================================================
 RECHERCHES = [
     # --- UPC ---
@@ -109,39 +108,26 @@ RECHERCHES = [
         "prix_max": 50,
         "groupes_mots": [FORMAT_BUNDLE, ["flammes", "fantasmagorique"]],
     },
-    # --- LOTS SCELLÉS ---
-    {
-        "nom": "📦 LOT d'ETB Pokémon",
-        "query": "Lot ETB Pokemon",
-        "prix_max": 210,
-        "groupes_mots": [FORMAT_LOT, FORMAT_ETB, ["pokemon"]],
-        "est_lot": True,
-    },
-    {
-        "nom": "📦 LOT de Bundles Pokémon",
-        "query": "Lot Bundle Pokemon",
-        "prix_max": 125,
-        "groupes_mots": [FORMAT_LOT, FORMAT_BUNDLE, ["pokemon"]],
-        "est_lot": True,
-    },
-    {
-        "nom": "📦 LOT UPC / Coffrets Pokémon",
-        "query": "Lot UPC Pokemon",
-        "prix_max": 340,
-        "groupes_mots": [FORMAT_LOT, FORMAT_UPC],
-        "est_lot": True,
-    },
 ]
 
-# Mots exclus : accessoires/boîtes vides + langues étrangères (focus 100 % FR)
+# Mots exclus : boîtes vides, accessoires, lots et produits en langue étrangère
 MOTS_EXCLUS = [
+    # Faux positifs, boîtes vides & accessoires
     "vide", "empty", "sleeve", "protege", "protège", "booster seul",
     "code", "online", "proxy", "carte seule", "promo seule", "dés", "jeton",
     "livret", "classeur", "affiche", "poster", "acrylique", "protection",
     "boitier", "boîtier", "display case", "tapis", "playmat", "pin's", "pins",
-    "english", "anglais", "anglaise", " us ", "(us)", "[us]", " uk ", "(uk)",
-    "japonais", "japonaise", "jap", "jpn", "coreen", "coréen", "kr",
-    "espagnol", "esp", "italien", "ita", "allemand", "ger", "deu", "chinois"
+    "lot", "lots",
+    # Langues étrangères des cartes/coffrets (tous pays vendeurs autorisés tant que le produit est FR)
+    "english", "anglais", "anglaise", "eng", "en",
+    "us", "uk", "version anglaise", "version us",
+    "japonais", "japonaise", "jap", "jpn", "jp",
+    "coreen", "coréen", "coreenne", "coréenne", "kr", "kor",
+    "espagnol", "espagnole", "esp", "es", "spanish",
+    "italien", "italienne", "ita", "it", "italian",
+    "allemand", "allemande", "ger", "deu", "de", "german", "deutsch",
+    "neerlandais", "néerlandais", "nl", "dutch",
+    "chinois", "cn", "chinese"
 ]
 
 
@@ -169,10 +155,11 @@ def normaliser_texte(texte):
         "à": "a", "â": "a", "î": "i", "ï": "i",
         "ô": "o", "ù": "u", "û": "u", "ç": "c",
     }
-    t = f" {texte.lower()} "
+    # Nettoie la ponctuation autour des mots pour détecter proprement "en", "us", "jap", etc.
+    t = re.sub(r"[^a-z0-9éèêëàâîïôùûüç-]+", " ", texte.lower())
     for k, v in remplacements.items():
         t = t.replace(k, v)
-    return t
+    return f" {t.strip()} "
 
 
 def correspond_criteres(titre_norm, groupes_mots):
@@ -188,20 +175,18 @@ def envoyer_discord(recherche, titre, prix, url, photo=""):
     if url.startswith("/"):
         url = "https://www.vinted.fr" + url
 
-    couleur = 10181046 if recherche.get("est_lot") else 3066993
-    prefixe = "📦 [LOT FR]" if recherche.get("est_lot") else "🚨 [FR]"
-    prix_estime_ttc = prix * 1.05 + 5.20  # Estimation protection acheteurs (~5%) + port (~4.50€) + 0.70€
+    prix_estime_ttc = prix * 1.05 + 5.20
 
     embed = {
-        "title": f"{prefixe} {titre} — {prix:.2f} €",
+        "title": f"🇫🇷 [Pokémon FR] {titre} — {prix:.2f} €",
         "url": url,
-        "color": couleur,
+        "color": 3066993,
         "fields": [
             {"name": "🎯 Recherche", "value": recherche["nom"], "inline": False},
             {"name": "💰 Prix affiché", "value": f"**{prix:.2f} €** (Max : {recherche['prix_max']} €)", "inline": True},
             {"name": "🧾 Coût livré estimé", "value": f"~**{prix_estime_ttc:.2f} €**", "inline": True},
         ],
-        "footer": {"text": "Vinted Pokémon Sniper FR • Filtre anti-arnaque (-50%) actif"},
+        "footer": {"text": "Vinted Pokémon Sniper • Édition Française uniquement (Tous vendeurs EU)"},
     }
     if photo:
         embed["thumbnail"] = {"url": photo}
@@ -230,7 +215,7 @@ def scanner():
 
         for r in RECHERCHES:
             prix_min = round(r["prix_max"] * RATIO_PLANCHER, 2)
-            print(f"Scan : {r['nom']} ({prix_min} € – {r['prix_max']} €)...")
+            print(f"Scan Pokémon FR : {r['nom']} ({prix_min} € – {r['prix_max']} €)...")
             items_interceptes = []
 
             def intercepter_reponse(response):
@@ -264,7 +249,6 @@ def scanner():
 
             if not items_interceptes:
                 cartes = page.locator('[data-testid*="grid-item"]').all()
-                print(f"  -> {len(cartes)} cartes détectées dans le DOM.")
                 for carte in cartes:
                     try:
                         lien_el = carte.locator('a[href*="/items/"]').first
@@ -297,8 +281,6 @@ def scanner():
                             })
                     except Exception:
                         pass
-            else:
-                print(f"  -> {len(items_interceptes)} annonces interceptées via le flux Vinted.")
 
             for item in items_interceptes:
                 item_id = str(item.get("id"))
@@ -307,28 +289,3 @@ def scanner():
 
                 titre = item.get("title", "")
                 titre_norm = normaliser_texte(titre)
-
-                if any(normaliser_texte(mot).strip() in titre_norm for mot in MOTS_EXCLUS):
-                    continue
-                if not correspond_criteres(titre_norm, r["groupes_mots"]):
-                    continue
-
-                prix_raw = item.get("price", {})
-                prix = float(prix_raw.get("amount", 9999)) if isinstance(prix_raw, dict) else float(prix_raw)
-                photo = item.get("photo", {}).get("url", "") if isinstance(item.get("photo"), dict) else ""
-
-                if prix_min <= prix <= r["prix_max"]:
-                    print(f"  -> BON PLAN FR TROUVÉ : {titre} à {prix} €")
-                    envoyer_discord(r, titre, prix, item.get("url", ""), photo)
-                    nouveaux_vus.add(item_id)
-                    time.sleep(1)
-
-            time.sleep(1.5)
-
-        browser.close()
-
-    sauvegarder_vus(nouveaux_vus)
-
-
-if __name__ == "__main__":
-    scanner()
