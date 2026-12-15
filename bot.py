@@ -8,35 +8,37 @@ from playwright.sync_api import sync_playwright
 
 DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK")
 SEEN_FILE = "seen.json"
-RATIO_PLANCHER = 0.50
+RATIO_PLANCHER = 0.50  # Anti-arnaque : ignore tout ce qui est à moins de 50 % du seuil max
 
+# ==============================================================================
+# SYNONYMES POUR ÉLARGIR LA DÉTECTION (UPC, ETB, BUNDLE)
+# ==============================================================================
 FORMAT_UPC = ["upc", "ultra premium", "ultrapremium"]
 FORMAT_ETB = ["etb", "coffret dresseur", "elite trainer", "trainer box"]
 FORMAT_BUNDLE = ["bundle", "6 boosters", "six boosters"]
 
+# ==============================================================================
+# TA NOUVELLE LISTE DE RECHERCHES (14 ITEMS, ÉDITION FRANÇAISE UNIQUEMENT)
+# ==============================================================================
 RECHERCHES = [
+    # --- UPC ---
     {
         "nom": "UPC Méga-Dracaufeu X-ex (Flammes Fantasmagoriques)",
         "query": "Dracaufeu",
-        "prix_max": 170,
+        "prix_max": 180,
         "groupes_mots": [FORMAT_UPC, ["dracaufeu"]],
     },
     {
         "nom": "UPC Sulfura-ex Team Rocket",
         "query": "Sulfura",
-        "prix_max": 190,
+        "prix_max": 220,
         "groupes_mots": [FORMAT_UPC, ["sulfura"]],
     },
-    {
-        "nom": "UPC Héros Transcendants",
-        "query": "Heros Transcendants",
-        "prix_max": 215,
-        "groupes_mots": [FORMAT_UPC, ["transcendant"]],
-    },
+    # --- ETB ---
     {
         "nom": "ETB Flammes Fantasmagoriques (ME02)",
         "query": "Flammes Fantasmagoriques",
-        "prix_max": 90,
+        "prix_max": 85,
         "groupes_mots": [FORMAT_ETB, ["flammes", "fantasmagorique"]],
     },
     {
@@ -54,53 +56,61 @@ RECHERCHES = [
     {
         "nom": "ETB Évolutions Prismatiques (EV8.5)",
         "query": "Evolutions Prismatiques",
-        "prix_max": 135,
+        "prix_max": 105,
         "groupes_mots": [FORMAT_ETB, ["prismatiq"]],
+    },
+    {
+        "nom": "ETB Héros Transcendants",
+        "query": "Heros Transcendants",
+        "prix_max": 110,
+        "groupes_mots": [FORMAT_ETB, ["transcendant"]],
     },
     {
         "nom": "ETB 30ᵉ Anniversaire (Pikachu)",
         "query": "30 ans Pokemon",
-        "prix_max": 165,
+        "prix_max": 130,
         "groupes_mots": [FORMAT_ETB, ["30 ans", "30e", "anniversaire"]],
     },
-    {
-        "nom": "ETB Pokémon 151 (EV3.5 — Ronflex)",
-        "query": "Pokemon 151",
-        "prix_max": 195,
-        "groupes_mots": [FORMAT_ETB, ["151"]],
-    },
+    # --- BUNDLES ---
     {
         "nom": "Bundle Rivalités Destinées (EV10 — 6 boosters)",
         "query": "Rivalites Destinees",
-        "prix_max": 65,
+        "prix_max": 70,
         "groupes_mots": [FORMAT_BUNDLE, ["rivalit"]],
     },
     {
         "nom": "Bundle Évolutions Prismatiques (6 boosters)",
         "query": "Evolutions Prismatiques",
-        "prix_max": 60,
+        "prix_max": 50,
         "groupes_mots": [FORMAT_BUNDLE, ["prismatiq"]],
     },
     {
-        "nom": "Bundle 151 (EV3.5 — 6 boosters)",
+        "nom": "Bundle Pokémon 151 (EV3.5 — 6 boosters)",
         "query": "Pokemon 151",
-        "prix_max": 90,
+        "prix_max": 100,
         "groupes_mots": [FORMAT_BUNDLE, ["151"]],
     },
     {
         "nom": "Bundle Héros Transcendants (6 boosters)",
         "query": "Heros Transcendants",
-        "prix_max": 60,
+        "prix_max": 50,
         "groupes_mots": [FORMAT_BUNDLE, ["transcendant"]],
     },
     {
         "nom": "Bundle Flammes Fantasmagoriques (6 boosters)",
         "query": "Flammes Fantasmagoriques",
-        "prix_max": 50,
+        "prix_max": 45,
         "groupes_mots": [FORMAT_BUNDLE, ["flammes", "fantasmagorique"]],
+    },
+    {
+        "nom": "Bundle 30ᵉ Anniversaire (6 boosters)",
+        "query": "30 ans Pokemon",
+        "prix_max": 50,
+        "groupes_mots": [FORMAT_BUNDLE, ["30 ans", "30e", "anniversaire"]],
     },
 ]
 
+# Mots exclus : boîtes vides, accessoires, lots et produits en langue étrangère
 MOTS_EXCLUS = [
     "vide", "empty", "sleeve", "protege", "protège", "booster seul",
     "code", "online", "proxy", "carte seule", "promo seule", "dés", "jeton",
