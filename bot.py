@@ -307,5 +307,14 @@ def envoyer_discord(recherche, titre, prix, url, photo="", item=None):
                 "value": f"**{prix:.2f} €** (Max : {recherche['prix_max']} €)",
                 "inline": True,
             },
+            
             {
-                "name": "🧾 Co
+                "name": "Cout livre estime",
+                "value": f"~**{prix_estime_ttc:.2f} EUR** *(Revente min : {seuil_revente_urssaf:.2f} EUR)*",
+                "inline": True,
+            },
+            {
+                "name": "Vendeur",
+                "value": analyse["vendeur_txt"],
+                "inline": False,
+            },
