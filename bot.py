@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import time
 import urllib.parse
 import requests
@@ -7,6 +8,7 @@ from playwright.sync_api import sync_playwright
 
 DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK")
 SEEN_FILE = "seen.json"
+MAX_ALERTES_PAR_RECHERCHE = 2  # Limite anti-spam pendant le test à 500 €
 
 # ==============================================================================
 # SYNONYMES POUR ÉLARGIR LA DÉTECTION (UPC, ETB, BUNDLE)
@@ -16,107 +18,104 @@ FORMAT_ETB = ["etb", "coffret dresseur", "elite trainer", "trainer box"]
 FORMAT_BUNDLE = ["bundle", "6 boosters", "six boosters"]
 
 # ==============================================================================
-# TA LISTE COMPLÈTE DE RECHERCHES (14 items, 100 % FR, détection élargie)
-# Chaque sous-liste dans "groupes_mots" exige qu'AU MOINS UN mot du groupe soit présent.
+# MODE TEST : TOUS LES PRIX MAX PASSÉS À 500 € POUR VÉRIFIER LA RÉCEPTION DISCORD
 # ==============================================================================
 RECHERCHES = [
     # --- UPC ---
     {
         "nom": "UPC Méga-Dracaufeu X-ex (Flammes Fantasmagoriques)",
         "query": "Dracaufeu",
-        "prix_max": 170,
+        "prix_max": 500,
         "groupes_mots": [FORMAT_UPC, ["dracaufeu"]],
     },
     {
         "nom": "UPC Sulfura-ex Team Rocket",
         "query": "Sulfura",
-        "prix_max": 190,
+        "prix_max": 500,
         "groupes_mots": [FORMAT_UPC, ["sulfura"]],
     },
     {
         "nom": "UPC Héros Transcendants",
         "query": "Heros Transcendants",
-        "prix_max": 215,
+        "prix_max": 500,
         "groupes_mots": [FORMAT_UPC, ["transcendant"]],
     },
     # --- ETB ---
     {
         "nom": "ETB Flammes Fantasmagoriques (ME02)",
         "query": "Flammes Fantasmagoriques",
-        "prix_max": 90,
+        "prix_max": 500,
         "groupes_mots": [FORMAT_ETB, ["flammes", "fantasmagorique"]],
     },
     {
         "nom": "ETB Rivalités Destinées (EV10)",
         "query": "Rivalites Destinees",
-        "prix_max": 115,
+        "prix_max": 500,
         "groupes_mots": [FORMAT_ETB, ["rivalit"]],
     },
     {
         "nom": "ETB Méga-Évolution (ME01 — Lucario / Gardevoir)",
         "query": "Mega Evolution Pokemon",
-        "prix_max": 90,
+        "prix_max": 500,
         "groupes_mots": [FORMAT_ETB, ["mega evolution", "mega-evolution"]],
     },
     {
         "nom": "ETB Évolutions Prismatiques (EV8.5)",
         "query": "Evolutions Prismatiques",
-        "prix_max": 165,
+        "prix_max": 500,
         "groupes_mots": [FORMAT_ETB, ["prismatiq"]],
     },
     {
         "nom": "ETB 30ᵉ Anniversaire (Pikachu)",
         "query": "30 ans Pokemon",
-        "prix_max": 165,
+        "prix_max": 500,
         "groupes_mots": [FORMAT_ETB, ["30 ans", "30e", "anniversaire"]],
     },
     {
         "nom": "ETB Pokémon 151 (EV3.5 — Ronflex)",
         "query": "Pokemon 151",
-        "prix_max": 195,
+        "prix_max": 500,
         "groupes_mots": [FORMAT_ETB, ["151"]],
     },
     # --- BUNDLES ---
     {
         "nom": "Bundle Rivalités Destinées (EV10 — 6 boosters)",
         "query": "Rivalites Destinees",
-        "prix_max": 65,
+        "prix_max": 500,
         "groupes_mots": [FORMAT_BUNDLE, ["rivalit"]],
     },
     {
         "nom": "Bundle Évolutions Prismatiques (6 boosters)",
         "query": "Evolutions Prismatiques",
-        "prix_max": 75,
+        "prix_max": 500,
         "groupes_mots": [FORMAT_BUNDLE, ["prismatiq"]],
     },
     {
         "nom": "Bundle 151 (EV3.5 — 6 boosters)",
         "query": "Pokemon 151",
-        "prix_max": 95,
+        "prix_max": 500,
         "groupes_mots": [FORMAT_BUNDLE, ["151"]],
     },
     {
         "nom": "Bundle Héros Transcendants (6 boosters)",
         "query": "Heros Transcendants",
-        "prix_max": 60,
+        "prix_max": 500,
         "groupes_mots": [FORMAT_BUNDLE, ["transcendant"]],
     },
     {
         "nom": "Bundle Flammes Fantasmagoriques (6 boosters)",
         "query": "Flammes Fantasmagoriques",
-        "prix_max": 50,
+        "prix_max": 500,
         "groupes_mots": [FORMAT_BUNDLE, ["flammes", "fantasmagorique"]],
     },
 ]
 
 # Mots exclus : accessoires/boîtes vides + langues étrangères (focus 100 % FR)
 MOTS_EXCLUS = [
-    # Faux positifs & accessoires
     "vide", "empty", "sleeve", "protege", "protège", "booster seul",
     "code", "online", "proxy", "carte seule", "promo seule", "dés", "jeton",
     "livret", "classeur", "affiche", "poster", "acrylique", "protection",
     "boitier", "boîtier", "display case", "tapis", "playmat", "pin's", "pins",
-    # Langues étrangères (on garde uniquement le Français)
     "english", "anglais", "anglaise", " us ", "(us)", "[us]", " uk ", "(uk)",
     "japonais", "japonaise", "jap", "jpn", "coreen", "coréen", "kr",
     "espagnol", "esp", "italien", "ita", "allemand", "ger", "deu", "chinois"
@@ -162,14 +161,14 @@ def envoyer_discord(recherche, titre, prix, url, photo=""):
         url = "https://www.vinted.fr" + url
 
     embed = {
-        "title": f"🚨 [FR] {titre} — {prix:.2f} €",
+        "title": f"🚨 [TEST FR] {titre} — {prix:.2f} €",
         "url": url,
         "color": 3066993,
         "fields": [
             {"name": "🎯 Recherche", "value": recherche["nom"], "inline": False},
-            {"name": "💰 Prix trouvé", "value": f"**{prix:.2f} €** (Max : {recherche['prix_max']} €)", "inline": True},
+            {"name": "💰 Prix trouvé", "value": f"**{prix:.2f} €** (Max test : {recherche['prix_max']} €)", "inline": True},
         ],
-        "footer": {"text": "Vinted Pokémon Sniper FR • Neuf uniquement"},
+        "footer": {"text": "Vinted Pokémon Sniper FR • Clique sur le titre bleu pour ouvrir l'annonce"},
     }
     if photo:
         embed["thumbnail"] = {"url": photo}
@@ -177,23 +176,9 @@ def envoyer_discord(recherche, titre, prix, url, photo=""):
     requests.post(DISCORD_WEBHOOK, json={"embeds": [embed]}, timeout=10)
 
 
-def envoyer_rapport_test(nb_annonces_analysees, nb_alertes):
-    if not DISCORD_WEBHOOK:
-        return
-    requests.post(
-        DISCORD_WEBHOOK,
-        json={
-            "content": f"✅ **Scan test terminé :** {nb_annonces_analysees} annonces analysées sur Vinted FR, **{nb_alertes}** bon(s) plan(s) envoyé(s)."
-        },
-        timeout=10,
-    )
-
-
 def scanner():
     vus = charger_vus()
     nouveaux_vus = set(vus)
-    total_analysees = 0
-    total_alertes = 0
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
@@ -213,6 +198,7 @@ def scanner():
         for r in RECHERCHES:
             print(f"Scan : {r['nom']} (max {r['prix_max']} €)...")
             items_interceptes = []
+            alertes_cette_recherche = 0
 
             def intercepter_reponse(response):
                 if "/catalog/items" in response.url and response.status == 200:
@@ -247,28 +233,47 @@ def scanner():
                 print(f"  -> {len(cartes)} cartes détectées dans le DOM.")
                 for carte in cartes:
                     try:
-                        lien = carte.locator("a").first.get_attribute("href") or ""
+                        lien_el = carte.locator('a[href*="/items/"]').first
+                        lien = lien_el.get_attribute("href") or ""
+                        if not lien:
+                            continue
+
+                        titre_dom = (
+                            lien_el.get_attribute("title")
+                            or (carte.locator("img").first.get_attribute("alt") if carte.locator("img").count() > 0 else "")
+                            or ""
+                        )
+                        if not titre_dom and "/items/" in lien:
+                            slug = lien.split("/items/")[-1].split("?")[0]
+                            titre_dom = re.sub(r"^\d+-", "", slug).replace("-", " ")
+
                         texte = carte.inner_text()
-                        lignes = [l.strip() for l in texte.split("\n") if l.strip()]
-                        titre_dom = next((l for l in lignes if len(l) > 8 and "€" not in l), "")
-                        prix_ligne = next((l for l in lignes if "€" in l), "")
-                        if lien and titre_dom and prix_ligne:
-                            prix_val = float(prix_ligne.replace("€", "").replace(",", ".").strip().split()[0])
+                        m_prix = re.search(r"(\d+[.,]\d{2})\s*€", texte)
+                        photo_dom = carte.locator("img").first.get_attribute("src") if carte.locator("img").count() > 0 else ""
+
+                        if titre_dom and m_prix:
+                            prix_val = float(m_prix.group(1).replace(",", "."))
                             item_id = lien.split("/items/")[-1].split("-")[0]
                             items_interceptes.append({
                                 "id": item_id,
                                 "title": titre_dom,
                                 "price": {"amount": prix_val},
                                 "url": lien,
+                                "photo": {"url": photo_dom},
                             })
                     except Exception:
                         pass
             else:
                 print(f"  -> {len(items_interceptes)} annonces interceptées via le flux Vinted.")
 
-            total_analysees += len(items_interceptes)
+            if items_interceptes:
+                exemples = [it.get("title", "")[:45] for it in items_interceptes[:2]]
+                print(f"  -> Exemples lus : {exemples}")
 
             for item in items_interceptes:
+                if alertes_cette_recherche >= MAX_ALERTES_PAR_RECHERCHE:
+                    break
+
                 item_id = str(item.get("id"))
                 if item_id in nouveaux_vus:
                     continue
@@ -286,17 +291,16 @@ def scanner():
                 photo = item.get("photo", {}).get("url", "") if isinstance(item.get("photo"), dict) else ""
 
                 if prix <= r["prix_max"]:
-                    print(f"  -> BON PLAN FR TROUVÉ : {titre} à {prix} €")
+                    print(f"  -> ANNONCE TROUVÉE : {titre} à {prix} €")
                     envoyer_discord(r, titre, prix, item.get("url", ""), photo)
                     nouveaux_vus.add(item_id)
-                    total_alertes += 1
+                    alertes_cette_recherche += 1
                     time.sleep(1)
 
             time.sleep(2)
 
         browser.close()
 
-    envoyer_rapport_test(total_analysees, total_alertes)
     sauvegarder_vus(nouveaux_vus)
 
 
