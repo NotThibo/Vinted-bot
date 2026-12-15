@@ -147,8 +147,13 @@ MOTS_EXCLUS = [
 
 def charger_vus():
     if os.path.exists(SEEN_FILE):
-        with open(SEEN_FILE, "r", encoding="utf-8") as f:
-            return set(json.load(f))
+        try:
+            with open(SEEN_FILE, "r", encoding="utf-8") as f:
+                contenu = f.read().strip()
+                if contenu:
+                    return set(json.loads(contenu))
+        except Exception:
+            pass
     return set()
 
 
