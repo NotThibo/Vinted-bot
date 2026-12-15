@@ -9,7 +9,7 @@ DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK")
 SEEN_FILE = "seen.json"
 
 # ==============================================================================
-# TA LISTE COMPLÈTE DE RECHERCHES (100 % Français, seuils légèrement sous cote)
+# TA LISTE COMPLÈTE DE RECHERCHES (14 items, 100 % FR, recalibrée Vinted)
 # ==============================================================================
 RECHERCHES = [
     # --- UPC ---
@@ -24,6 +24,12 @@ RECHERCHES = [
         "query": "UPC Sulfura",
         "prix_max": 190,
         "mots_obligatoires": ["upc", "sulfura"],
+    },
+    {
+        "nom": "UPC Héros Transcendants",
+        "query": "UPC Heros Transcendants",
+        "prix_max": 215,
+        "mots_obligatoires": ["upc", "transcendant"],
     },
     # --- ETB ---
     {
@@ -47,32 +53,50 @@ RECHERCHES = [
     {
         "nom": "ETB Évolutions Prismatiques (EV8.5)",
         "query": "ETB Evolutions Prismatiques",
-        "prix_max": 125,
+        "prix_max": 165,
         "mots_obligatoires": ["etb", "prismatiq"],
     },
     {
         "nom": "ETB 30ᵉ Anniversaire (Pikachu)",
         "query": "ETB 30 ans Pokemon",
-        "prix_max": 120,
+        "prix_max": 165,
         "mots_obligatoires": ["etb", "30"],
+    },
+    {
+        "nom": "ETB Pokémon 151 (EV3.5 — Ronflex)",
+        "query": "ETB 151 Pokemon",
+        "prix_max": 195,
+        "mots_obligatoires": ["etb", "151"],
     },
     # --- BUNDLES ---
     {
+        "nom": "Bundle Rivalités Destinées (EV10 — 6 boosters)",
+        "query": "Bundle Rivalites Destinees",
+        "prix_max": 65,
+        "mots_obligatoires": ["bundle", "rivalit"],
+    },
+    {
         "nom": "Bundle Évolutions Prismatiques (6 boosters)",
         "query": "Bundle Evolutions Prismatiques",
-        "prix_max": 55,
+        "prix_max": 75,
         "mots_obligatoires": ["bundle", "prismatiq"],
     },
     {
         "nom": "Bundle 151 (EV3.5 — 6 boosters)",
         "query": "Bundle 151 Pokemon",
-        "prix_max": 75,
+        "prix_max": 95,
         "mots_obligatoires": ["bundle", "151"],
+    },
+    {
+        "nom": "Bundle Héros Transcendants (6 boosters)",
+        "query": "Bundle Heros Transcendants",
+        "prix_max": 60,
+        "mots_obligatoires": ["bundle", "transcendant"],
     },
     {
         "nom": "Bundle Flammes Fantasmagoriques (6 boosters)",
         "query": "Bundle Flammes Fantasmagoriques",
-        "prix_max": 38,
+        "prix_max": 50,
         "mots_obligatoires": ["bundle", "flammes"],
     },
 ]
@@ -99,7 +123,7 @@ def charger_vus():
 
 
 def sauvegarder_vus(vus):
-    liste = list(vus)[-2500:]
+    liste = list(vus)[-3500:]
     with open(SEEN_FILE, "w", encoding="utf-8") as f:
         json.dump(liste, f, indent=2)
 
