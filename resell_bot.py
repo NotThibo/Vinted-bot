@@ -1,6 +1,5 @@
 import json
 import os
-import re
 import time
 import urllib.parse
 import requests
@@ -8,86 +7,90 @@ from playwright.sync_api import sync_playwright
 
 DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK_RESELL") or os.environ.get("DISCORD_WEBHOOK")
 RESELL_SEEN_FILE = "resell_seen.json"
-RATIO_PLANCHER = 0.45    # Anti-arnaque : ignore tout ce qui est à moins de 45 % du seuil max
-AGE_MAX_HEURES = 1       # Ignore les annonces postées il y a plus d'1 heure
-AVIS_MIN_VENDEUR = 1     # Exclut les comptes avec 0 avis
-NOTE_MIN_VENDEUR = 4.5   # Exclut les comptes notés en dessous de 4,5 / 5
+RATIO_PLANCHER = 0.50     # Anti-arnaque : ignore tout ce qui est sous 50 % du seuil max
+AGE_MAX_MINUTES = 20      # Ultra-frais : uniquement les annonces postées il y a moins de 20 min
+AVIS_MIN_VENDEUR = 2      # Minimum 2 évaluations (exclut les comptes 0 ou 1 avis)
+NOTE_MIN_VENDEUR = 4.6    # Note minimum 4,6 / 5
 
 # ==============================================================================
-# PRODUITS CIBLÉS (PRIX AGRESSIFS + VENDEURS FIABLES UNIQUEMENT)
+# PRODUITS CIBLÉS (SEUILS AGRESSIFS + ANTI-BRUIT STRICT)
 # ==============================================================================
+MOTS_CONSOLE_PS5 = ["console", "slim", "825", "1to", "1 to", "2to", "pack", "boite", "boîte", "lecteur", "digital", "digitale"]
+
 RECHERCHES_RESELL = [
-    # --- CONSOLES PS5 (PRIX AGRESSIFS) ---
+    # --- CONSOLES PS5 (PRIX VRAIMENT BAS UNIQUEMENT) ---
     {
-        "nom": "🎮 PS5 avec Lecteur Disque (Standard Fat ou Slim)",
-        "query": "Playstation 5",
-        "prix_max": 360,
-        "etats": [6, 1, 2],  # Neuf avec/sans étiquette + Très bon état
-        "groupes_mots": [["ps5", "playstation 5"]],
+        "nom": "🎮 PS5 avec Lecteur Disque",
+        "query": "Console PS5",
+        "prix_max": 310,
+        "etats": [6, 1, 2],
+        "groupes_mots": [["ps5", "playstation 5"], MOTS_CONSOLE_PS5],
         "exclus_specifiques": [
             "digital", "digitale", "sans lecteur", "numerique", "numérique", "pro",
-            "manette", "dualsense", "facade", "façade", "jeu", "jeux", "portal", "vr2", "vr"
+            "manette seule", "dualsense seule", "facade", "façade", "jeu", "jeux",
+            "portal", "vr2", "vr", "casque", "pulse", "station", "chargeur", "support"
         ],
     },
     {
-        "nom": "🎮 PS5 Digital Edition (Standard Fat ou Slim)",
-        "query": "PS5 Digital",
-        "prix_max": 300,
+        "nom": "🎮 PS5 Digital Edition",
+        "query": "Console PS5 Digital",
+        "prix_max": 250,
         "etats": [6, 1, 2],
         "groupes_mots": [["ps5", "playstation 5"], ["digital", "digitale", "sans lecteur", "numerique"]],
         "exclus_specifiques": [
-            "pro", "manette", "dualsense", "facade", "façade", "jeu", "jeux", "portal", "vr2", "vr"
+            "pro", "manette seule", "dualsense seule", "facade", "façade", "jeu", "jeux",
+            "portal", "vr2", "vr", "casque", "pulse", "station", "chargeur", "support"
         ],
     },
     {
         "nom": "🎮 Manette PS5 DualSense (Neuve sous blister)",
-        "query": "Manette PS5 DualSense",
-        "prix_max": 45,
-        "etats": [6, 1],  # Neuf uniquement
-        "groupes_mots": [["dualsense", "manette ps5"]],
+        "query": "Manette PS5 DualSense neuve",
+        "prix_max": 42,
+        "etats": [6, 1],
+        "groupes_mots": [["dualsense", "manette ps5"], ["neuf", "neuve", "blister", "scelle", "scellé", "jamais"]],
         "exclus_specifiques": ["edge", "coque", "stick", "cable", "câble", "station", "chargeur", "silicone"],
     },
-    # --- NINTENDO SWITCH (SEUILS RESSERRÉS) ---
+    # --- NINTENDO SWITCH ---
     {
         "nom": "🎮 Nintendo Switch 2 (Console)",
-        "query": "Nintendo Switch 2",
-        "prix_max": 270,
+        "query": "Console Nintendo Switch 2",
+        "prix_max": 240,
         "etats": [6, 1, 2],
-        "groupes_mots": [["switch 2"]],
+        "groupes_mots": [["switch 2"], ["console", "pack", "boite", "boîte", "mario", "joy"]],
         "exclus_specifiques": ["coque", "pochette", "verre", "sacoche", "joy-con", "joycon", "manette", "jeu", "dock"],
     },
     {
         "nom": "🎮 Nintendo Switch OLED (Console)",
-        "query": "Switch OLED",
-        "prix_max": 160,
+        "query": "Console Switch OLED",
+        "prix_max": 145,
         "etats": [6, 1, 2],
-        "groupes_mots": [["switch"], ["oled"]],
+        "groupes_mots": [["switch"], ["oled"], ["console", "pack", "boite", "boîte", "zelda", "mario", "splatoon", "blanche"]],
         "exclus_specifiques": ["lite", "coque", "pochette", "verre", "sacoche", "joy-con", "joycon", "jeu", "dock"],
     },
     # --- AUDIO APPLE ---
     {
         "nom": "🎧 AirPods Pro 2 (Neufs sous blister)",
-        "query": "AirPods Pro 2",
-        "prix_max": 140,
-        "etats": [6, 1],  # Neuf uniquement
-        "groupes_mots": [["airpods pro"]],
+        "query": "AirPods Pro 2 neuf",
+        "prix_max": 135,
+        "etats": [6, 1],
+        "groupes_mots": [["airpods pro"], ["neuf", "neufs", "blister", "scelle", "scellé"]],
         "exclus_specifiques": ["coque", "etui", "étui", "boitier seul", "boîtier seul", "ecouteur droit", "ecouteur gauche", "embout"],
     },
     # --- LEGO SCELÉS ---
     {
         "nom": "🧱 LEGO Star Wars / Technic / Icons (Gros sets neufs)",
         "query": "LEGO Star Wars neuf scelle",
-        "prix_max": 120,
-        "etats": [6, 1],  # Neuf uniquement
+        "prix_max": 115,
+        "etats": [6, 1],
         "groupes_mots": [["lego"], ["star wars", "technic", "icons"]],
         "exclus_specifiques": ["notice", "minifig", "figurine seule", "vrac", "sans boite", "sans boîte", "porte cle"],
     },
     # --- TCG NEUF SCELLÉ UNIQUEMENT (PRIX AGRESSIFS) ---
     {
-        "nom": "🏴‍☠️ Display One Piece TCG (Neuve scellée — Prix agressif)",
+        "nom": "🏴‍☠️ Display One Piece TCG (Neuve scellée)",
         "query": "Display One Piece",
         "prix_max": 80,
-        "etats": [6, 1],  # Neuf uniquement
+        "etats": [6, 1],
         "groupes_mots": [["display", "booster box"], ["one piece"]],
         "exclus_specifiques": [
             "booster seul", "carte seule", "acrylique", "protection",
@@ -95,10 +98,10 @@ RECHERCHES_RESELL = [
         ],
     },
     {
-        "nom": "⚔️ Display / Coffret League of Legends Riftbound (Neuf scellé — Prix agressif)",
+        "nom": "⚔️ Display / Coffret League of Legends Riftbound (Neuf scellé)",
         "query": "Riftbound League of Legends",
         "prix_max": 75,
-        "etats": [6, 1],  # Neuf uniquement
+        "etats": [6, 1],
         "groupes_mots": [["riftbound", "league of legends"], ["display", "booster", "coffret", "box", "deck"]],
         "exclus_specifiques": [
             "booster seul", "carte seule", "figurine", "funko", "tapis", "playmat",
@@ -107,7 +110,6 @@ RECHERCHES_RESELL = [
     },
 ]
 
-# Mots exclus globaux (boîtes vides, pièces détachées, défectueux)
 MOTS_EXCLUS_GLOBAUX = [
     "vide", "empty", "boite seule", "boîte seule", "carton seul",
     "hs", "pour pieces", "pour pièces", "en panne", "casse", "cassé",
@@ -117,8 +119,13 @@ MOTS_EXCLUS_GLOBAUX = [
 
 def charger_vus():
     if os.path.exists(RESELL_SEEN_FILE):
-        with open(RESELL_SEEN_FILE, "r", encoding="utf-8") as f:
-            return set(json.load(f))
+        try:
+            with open(RESELL_SEEN_FILE, "r", encoding="utf-8") as f:
+                contenu = f.read().strip()
+                if contenu:
+                    return set(json.loads(contenu))
+        except Exception:
+            pass
     return set()
 
 
@@ -147,42 +154,37 @@ def correspond_criteres(titre_norm, groupes_mots):
     return True
 
 
-def est_annonce_recente(item, maintenant_ts):
+def est_annonce_fraiche_et_fiable(item, maintenant_ts):
+    # 1. Exige un timestamp valide et récent (< 20 minutes)
     ts = item.get("created_at_ts")
     if not ts and isinstance(item.get("photo"), dict):
         ts = item["photo"].get("high_resolution", {}).get("timestamp")
-    if ts:
-        try:
-            age_secondes = maintenant_ts - float(ts)
-            if age_secondes > AGE_MAX_HEURES * 3600:
-                return False
-        except Exception:
-            pass
-    return True
+    if not ts:
+        return False, ""
 
+    try:
+        age_secondes = maintenant_ts - float(ts)
+        if age_secondes > AGE_MAX_MINUTES * 60:
+            return False, ""
+    except Exception:
+        return False, ""
 
-def verifier_vendeur(item):
-    """
-    Vérifie que le vendeur a au moins AVIS_MIN_VENDEUR avis et une note >= NOTE_MIN_VENDEUR / 5.
-    Retourne (est_valide, texte_badge_vendeur).
-    """
+    # 2. Exige un vendeur avec >= 2 avis et note >= 4.6/5
     user = item.get("user")
     if not isinstance(user, dict):
-        return True, "À vérifier sur l'annonce"
+        return False, ""
 
     nb_avis = int(user.get("feedback_count") or 0)
-    reputation = user.get("feedback_reputation")  # Échelle Vinted de 0.0 à 1.0 (ex: 0.90 = 4.5/5)
+    reputation = user.get("feedback_reputation")
+    if nb_avis < AVIS_MIN_VENDEUR or reputation is None:
+        return False, ""
 
-    if nb_avis < AVIS_MIN_VENDEUR:
-        return False, "0 avis"
+    note_sur_5 = round(float(reputation) * 5, 1)
+    if note_sur_5 < NOTE_MIN_VENDEUR:
+        return False, ""
 
-    if reputation is not None:
-        note_sur_5 = round(float(reputation) * 5, 1)
-        if note_sur_5 < NOTE_MIN_VENDEUR:
-            return False, f"{note_sur_5}/5 ({nb_avis} avis)"
-        return True, f"⭐ {note_sur_5}/5 ({nb_avis} avis)"
-
-    return True, f"{nb_avis} avis"
+    minutes = max(1, int(age_secondes // 60))
+    return True, f"⭐ {note_sur_5}/5 ({nb_avis} avis) • il y a {minutes} min"
 
 
 def envoyer_discord(recherche, titre, prix, url, photo="", info_vendeur=""):
@@ -194,16 +196,16 @@ def envoyer_discord(recherche, titre, prix, url, photo="", info_vendeur=""):
     prix_estime_ttc = prix * 1.05 + 5.50
 
     embed = {
-        "title": f"💎 [NOUVEAU <1H] {titre} — {prix:.2f} €",
+        "title": f"💎 [PÉPITE] {titre} — {prix:.2f} €",
         "url": url,
         "color": 3447003,
         "fields": [
             {"name": "🎯 Catégorie", "value": recherche["nom"], "inline": False},
             {"name": "💰 Prix affiché", "value": f"**{prix:.2f} €** (Max : {recherche['prix_max']} €)", "inline": True},
             {"name": "🧾 Coût livré estimé", "value": f"~**{prix_estime_ttc:.2f} €**", "inline": True},
-            {"name": "👤 Vendeur", "value": info_vendeur or "Vérifié", "inline": True},
+            {"name": "👤 Vendeur & Fraîcheur", "value": info_vendeur, "inline": False},
         ],
-        "footer": {"text": f"Vinted Resell Sniper • Posté < {AGE_MAX_HEURES}h • Note ≥ {NOTE_MIN_VENDEUR}/5"},
+        "footer": {"text": f"Vinted Resell Sniper • < {AGE_MAX_MINUTES} min • ≥ {NOTE_MIN_VENDEUR}/5"},
     }
     if photo:
         embed["thumbnail"] = {"url": photo}
@@ -265,40 +267,6 @@ def scanner():
 
             page.remove_listener("response", intercepter_reponse)
 
-            if not items_interceptes:
-                cartes = page.locator('[data-testid*="grid-item"]').all()[:15]
-                for carte in cartes:
-                    try:
-                        lien_el = carte.locator('a[href*="/items/"]').first
-                        lien = lien_el.get_attribute("href") or ""
-                        if not lien:
-                            continue
-                        titre_dom = (
-                            lien_el.get_attribute("title")
-                            or (carte.locator("img").first.get_attribute("alt") if carte.locator("img").count() > 0 else "")
-                            or ""
-                        )
-                        if not titre_dom and "/items/" in lien:
-                            slug = lien.split("/items/")[-1].split("?")[0]
-                            titre_dom = re.sub(r"^\d+-", "", slug).replace("-", " ")
-
-                        texte = carte.inner_text()
-                        m_prix = re.search(r"(\d+[.,]\d{2})\s*€", texte)
-                        photo_dom = carte.locator("img").first.get_attribute("src") if carte.locator("img").count() > 0 else ""
-
-                        if titre_dom and m_prix:
-                            prix_val = float(m_prix.group(1).replace(",", "."))
-                            item_id = lien.split("/items/")[-1].split("-")[0]
-                            items_interceptes.append({
-                                "id": item_id,
-                                "title": titre_dom,
-                                "price": {"amount": prix_val},
-                                "url": lien,
-                                "photo": {"url": photo_dom},
-                            })
-                    except Exception:
-                        pass
-
             for item in items_interceptes:
                 item_id = str(item.get("id"))
                 if item_id in nouveaux_vus:
@@ -306,12 +274,8 @@ def scanner():
 
                 nouveaux_vus.add(item_id)
 
-                if not est_annonce_recente(item, maintenant_ts):
-                    continue
-
-                vendeur_ok, info_vendeur = verifier_vendeur(item)
-                if not vendeur_ok:
-                    print(f"  -> Vendeur écarté ({info_vendeur}) : {item.get('title', '')[:40]}")
+                ok, info_vendeur = est_annonce_fraiche_et_fiable(item, maintenant_ts)
+                if not ok:
                     continue
 
                 titre = item.get("title", "")
@@ -328,7 +292,7 @@ def scanner():
                 photo = item.get("photo", {}).get("url", "") if isinstance(item.get("photo"), dict) else ""
 
                 if prix_min <= prix <= r["prix_max"]:
-                    print(f"  -> OPPORTUNITÉ FIABLE (<1h) : {titre} à {prix} € ({info_vendeur})")
+                    print(f"  -> PÉPITE TROUVÉE : {titre} à {prix} € ({info_vendeur})")
                     envoyer_discord(r, titre, prix, item.get("url", ""), photo, info_vendeur)
                     time.sleep(1)
 
