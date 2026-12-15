@@ -2,41 +2,57 @@ name: Scan Vinted Pokemon
 
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '*/20 * * * *'
   workflow_dispatch:
-
-concurrency:
-  group: vinted-scan
-  cancel-in-progress: false
 
 permissions:
   contents: write
 
+concurrency:
+  group: scan-vinted-pokemon
+  cancel-in-progress: false
+
 jobs:
   scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+
     steps:
       - name: Récupérer le dépôt
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Installer Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.11'
 
       - name: Installer les dépendances et Chromium
         run: |
           pip install -r requirements.txt
-          playwright install chromium --with-deps
+          playwright install chromium
 
-      - name: Lancer le scan Vinted
+      - name: Lancer le scan Vinted en continu (20 min)
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
-        run: python bot.py
-
-      - name: Sauvegarder l'historique des annonces vues
         run: |
-          git config user.name "VintedBot"
-          git config user.email "bot@users.noreply.github.com"
-          git add seen.json
-          git diff --staged --quiet || (git commit -m "chore: update seen items" && git pull --rebase && git push)
+          FIN=$((SECONDS + 1200))
+          while [ $SECONDS -lt $FIN ]; do
+            echo "=== Lancement scan Pokémon FR ($(date +%H:%M:%S)) ==="
+            python bot.py || true
+
+            git config user.name "VintedBot"
+            git config user.email "bot@users.noreply.github.com"
+            git add seen.json
+
+            if ! git diff --staged --quiet; then
+              git commit -m "chore: update seen items"
+              for i in 1 2 3; do
+                git pull --rebase --autostash && git push && break || sleep 3
+              done
+            fi
+
+            if [ $SECONDS -lt $FIN ]; then
+              echo "Pause 90 secondes avant le prochain passage..."
+              sleep 90
+            fi
+          done
