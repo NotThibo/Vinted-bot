@@ -320,3 +320,4 @@ def envoyer_discord(recherche, titre, prix, url, photo="", item=None):
         },
     ],
     "footer": {"text": "Vinted Pokémon Sniper • Édition Française uniquement"},
+}
