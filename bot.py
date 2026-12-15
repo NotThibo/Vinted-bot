@@ -52,18 +52,6 @@ def sauvegarder_vus(vus):
         json.dump(liste, f, indent=2)
 
 
-def envoyer_discord_test():
-    if not DISCORD_WEBHOOK:
-        print("ERREUR : Secret DISCORD_WEBHOOK introuvable !")
-        return
-    r = requests.post(
-        DISCORD_WEBHOOK,
-        json={"content": "✅ **Test réussi !** Le bot Vinted Pokémon est bien connecté à ton Discord."},
-        timeout=10,
-    )
-    print(f"Envoi test Discord : HTTP {r.status_code}")
-
-
 def envoyer_discord(recherche, item, prix):
     if not DISCORD_WEBHOOK:
         return
@@ -72,6 +60,7 @@ def envoyer_discord(recherche, item, prix):
     url = item.get("url", "")
     if url.startswith("/"):
         url = "https://www.vinted.fr" + url
+    photo = item.get("photo", {}).get("url", "") if isinstance(item.get("photo"), dict) else ""
 
     embed = {
         "title": f"🚨 {titre} — {prix:.2f} €",
@@ -83,31 +72,49 @@ def envoyer_discord(recherche, item, prix):
         ],
         "footer": {"text": "Vinted Pokémon Sniper • Clique sur le titre pour ouvrir"},
     }
+    if photo:
+        embed["thumbnail"] = {"url": photo}
+
     requests.post(DISCORD_WEBHOOK, json={"embeds": [embed]}, timeout=10)
 
 
 def extraire_items_depuis_html(html):
     items = []
-    blocs = re.findall(r'\{"id":(\d+),"title":"(.*?)".*?"price":\{"amount":"([\d.]+)".*?"url":"(.*?)"', html)
-    for item_id, titre, montant, url in blocs:
-        try:
-            titre_decode = json.loads(f'"{titre}"')
-        except Exception:
-            titre_decode = titre
-        items.append({
-            "id": item_id,
-            "title": titre_decode,
-            "price": {"amount": montant},
-            "url": url.replace("\\/", "/"),
-        })
+    # Déséchappement des guillemets Next.js (\" -> ")
+    clean_html = html.replace('\\"', '"')
+
+    # Recherche de tous les liens d'articles /items/123456-titre et leur prix associé
+    liens = re.findall(r'href="(/items/(\d+)-[^"]+)"', clean_html)
+    vus_local = set()
+
+    for chemin, item_id in liens:
+        if item_id in vus_local:
+            continue
+        vus_local.add(item_id)
+
+        # On regarde autour de l'ID dans le HTML pour extraire titre et prix
+        pos = clean_html.find(f"/items/{item_id}")
+        extrait = clean_html[max(0, pos - 600):pos + 800]
+
+        m_titre = re.search(r'"title":"([^"]{4,150})"', extrait)
+        m_prix = re.search(r'"amount":"([\d.]+)"', extrait) or re.search(r'(\d+[.,]\d{2})\s*€', extrait)
+
+        if m_titre and m_prix:
+            titre = m_titre.group(1)
+            prix_str = m_prix.group(1).replace(",", ".")
+            items.append({
+                "id": item_id,
+                "title": titre,
+                "price": {"amount": prix_str},
+                "url": "https://www.vinted.fr" + chemin,
+            })
+
     return items
 
 
 def scanner():
     vus = charger_vus()
     nouveaux_vus = set(vus)
-
-    envoyer_discord_test()
 
     session = requests.Session(impersonate="chrome")
     session.headers.update({
