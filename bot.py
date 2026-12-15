@@ -10,14 +10,15 @@ DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK")
 SEEN_FILE = "seen.json"
 
 # ==============================================================================
-# SYNONYMES POUR ÉLARGIR LA DÉTECTION (UPC, ETB, BUNDLE)
+# SYNONYMES POUR ÉLARGIR LA DÉTECTION (UPC, ETB, BUNDLE, LOTS)
 # ==============================================================================
 FORMAT_UPC = ["upc", "ultra premium", "ultrapremium"]
 FORMAT_ETB = ["etb", "coffret dresseur", "elite trainer", "trainer box"]
 FORMAT_BUNDLE = ["bundle", "6 boosters", "six boosters"]
+FORMAT_LOT = ["lot ", "lots ", "pack de 2", "x2", "x3", "duo "]
 
 # ==============================================================================
-# TA LISTE COMPLÈTE DE RECHERCHES (14 items, 100 % FR, prix calibrés)
+# TA LISTE COMPLÈTE DE RECHERCHES (14 items unitaires + 3 recherches de LOTS)
 # ==============================================================================
 RECHERCHES = [
     # --- UPC ---
@@ -107,6 +108,28 @@ RECHERCHES = [
         "prix_max": 50,
         "groupes_mots": [FORMAT_BUNDLE, ["flammes", "fantasmagorique"]],
     },
+    # --- LOTS SCELLÉS (Opportunités multi-produits) ---
+    {
+        "nom": "📦 LOT d'ETB Pokémon",
+        "query": "Lot ETB Pokemon",
+        "prix_max": 210,
+        "groupes_mots": [FORMAT_LOT, FORMAT_ETB, ["pokemon"]],
+        "est_lot": True,
+    },
+    {
+        "nom": "📦 LOT de Bundles Pokémon",
+        "query": "Lot Bundle Pokemon",
+        "prix_max": 125,
+        "groupes_mots": [FORMAT_LOT, FORMAT_BUNDLE, ["pokemon"]],
+        "est_lot": True,
+    },
+    {
+        "nom": "📦 LOT UPC / Coffrets Pokémon",
+        "query": "Lot UPC Pokemon",
+        "prix_max": 340,
+        "groupes_mots": [FORMAT_LOT, FORMAT_UPC],
+        "est_lot": True,
+    },
 ]
 
 # Mots exclus : accessoires/boîtes vides + langues étrangères (focus 100 % FR)
@@ -129,7 +152,7 @@ def charger_vus():
 
 
 def sauvegarder_vus(vus):
-    liste = list(vus)[-4000:]
+    liste = list(vus)[-5000:]
     with open(SEEN_FILE, "w", encoding="utf-8") as f:
         json.dump(liste, f, indent=2)
 
@@ -159,15 +182,18 @@ def envoyer_discord(recherche, titre, prix, url, photo=""):
     if url.startswith("/"):
         url = "https://www.vinted.fr" + url
 
+    couleur = 10181046 if recherche.get("est_lot") else 3066993  # Violet pour les lots, Vert pour l'unitaire
+    prefixe = "📦 [LOT FR]" if recherche.get("est_lot") else "🚨 [FR]"
+
     embed = {
-        "title": f"🚨 [FR] {titre} — {prix:.2f} €",
+        "title": f"{prefixe} {titre} — {prix:.2f} €",
         "url": url,
-        "color": 3066993,
+        "color": couleur,
         "fields": [
             {"name": "🎯 Recherche", "value": recherche["nom"], "inline": False},
             {"name": "💰 Prix trouvé", "value": f"**{prix:.2f} €** (Max : {recherche['prix_max']} €)", "inline": True},
         ],
-        "footer": {"text": "Vinted Pokémon Sniper FR • Clique sur le titre bleu pour ouvrir l'annonce"},
+        "footer": {"text": "Vinted Pokémon Sniper FR • Scan toutes les 5 min"},
     }
     if photo:
         embed["thumbnail"] = {"url": photo}
@@ -188,9 +214,9 @@ def scanner():
         page = context.new_page()
 
         page.goto("https://www.vinted.fr/", wait_until="domcontentloaded", timeout=30000)
-        page.wait_for_timeout(2000)
+        page.wait_for_timeout(1500)
         try:
-            page.locator("#onetrust-accept-btn-handler").click(timeout=3000)
+            page.locator("#onetrust-accept-btn-handler").click(timeout=2500)
         except Exception:
             pass
 
@@ -220,7 +246,7 @@ def scanner():
 
             try:
                 page.goto(url_recherche, wait_until="domcontentloaded", timeout=30000)
-                page.wait_for_timeout(4000)
+                page.wait_for_timeout(3000)
             except Exception as e:
                 print(f"  -> Info chargement : {e}")
 
@@ -287,7 +313,7 @@ def scanner():
                     nouveaux_vus.add(item_id)
                     time.sleep(1)
 
-            time.sleep(2)
+            time.sleep(1.5)
 
         browser.close()
 
