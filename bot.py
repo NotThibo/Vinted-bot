@@ -314,7 +314,9 @@ def envoyer_discord(recherche, titre, prix, url, photo="", item=None):
                 "inline": True,
             },
             {
-                "name": "Vendeur",
-                "value": analyse["vendeur_txt"],
-                "inline": False,
-            },
+            "name": "Vendeur",
+            "value": analyse["vendeur_txt"],
+            "inline": False,
+        },
+    ],
+    "footer": {"text": "Vinted Pokémon Sniper • Édition Française uniquement"},
