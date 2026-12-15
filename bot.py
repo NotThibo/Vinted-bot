@@ -68,7 +68,7 @@ RECHERCHES = [
     {
         "nom": "ETB 30ᵉ Anniversaire (Pikachu)",
         "query": "30 ans Pokemon",
-        "prix_max": 130,
+        "prix_max": 125,
         "groupes_mots": [FORMAT_ETB, ["30 ans", "30e", "anniversaire"]],
     },
     # --- BUNDLES ---
