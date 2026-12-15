@@ -112,13 +112,11 @@ RECHERCHES = [
 
 # Mots exclus : boîtes vides, accessoires, lots et produits en langue étrangère
 MOTS_EXCLUS = [
-    # Faux positifs, boîtes vides & accessoires
     "vide", "empty", "sleeve", "protege", "protège", "booster seul",
     "code", "online", "proxy", "carte seule", "promo seule", "dés", "jeton",
     "livret", "classeur", "affiche", "poster", "acrylique", "protection",
     "boitier", "boîtier", "display case", "tapis", "playmat", "pin's", "pins",
     "lot", "lots",
-    # Langues étrangères des cartes/coffrets (tous pays vendeurs autorisés tant que le produit est FR)
     "english", "anglais", "anglaise", "eng", "en",
     "us", "uk", "version anglaise", "version us",
     "japonais", "japonaise", "jap", "jpn", "jp",
@@ -155,7 +153,6 @@ def normaliser_texte(texte):
         "à": "a", "â": "a", "î": "i", "ï": "i",
         "ô": "o", "ù": "u", "û": "u", "ç": "c",
     }
-    # Nettoie la ponctuation autour des mots pour détecter proprement "en", "us", "jap", etc.
     t = re.sub(r"[^a-z0-9éèêëàâîïôùûüç-]+", " ", texte.lower())
     for k, v in remplacements.items():
         t = t.replace(k, v)
@@ -290,7 +287,6 @@ def scanner():
                 titre = item.get("title", "")
                 titre_norm = normaliser_texte(titre)
 
-                # Vérifie les mots exclus avec limites de mots exactes
                 if any(f" {normaliser_texte(mot).strip()} " in titre_norm for mot in MOTS_EXCLUS):
                     continue
                 if not correspond_criteres(titre_norm, r["groupes_mots"]):
@@ -315,6 +311,3 @@ def scanner():
 
 if __name__ == "__main__":
     scanner()
-
-                titre = item.get("title", "")
-                titre_norm = normaliser_texte(titre)
