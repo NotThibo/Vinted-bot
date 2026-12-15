@@ -8,17 +8,20 @@ from playwright.sync_api import sync_playwright
 
 DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK_RESELL") or os.environ.get("DISCORD_WEBHOOK")
 RESELL_SEEN_FILE = "resell_seen.json"
-RATIO_PLANCHER = 0.45  # Anti-arnaque : ignore tout ce qui est à moins de 45 % du seuil max
+RATIO_PLANCHER = 0.45    # Anti-arnaque : ignore tout ce qui est à moins de 45 % du seuil max
+AGE_MAX_HEURES = 1       # Ignore les annonces postées il y a plus d'1 heure
+AVIS_MIN_VENDEUR = 1     # Exclut les comptes avec 0 avis
+NOTE_MIN_VENDEUR = 4.5   # Exclut les comptes notés en dessous de 4,5 / 5
 
 # ==============================================================================
-# PRODUITS CIBLÉS (PS5 FAT & SLIM + SWITCH + AIRPODS + LEGO + ONE PIECE & LOL)
+# PRODUITS CIBLÉS (PRIX AGRESSIFS + VENDEURS FIABLES UNIQUEMENT)
 # ==============================================================================
 RECHERCHES_RESELL = [
-    # --- CONSOLES PS5 (SANS PS5 PRO) ---
+    # --- CONSOLES PS5 (PRIX AGRESSIFS) ---
     {
         "nom": "🎮 PS5 avec Lecteur Disque (Standard Fat ou Slim)",
         "query": "Playstation 5",
-        "prix_max": 420,
+        "prix_max": 360,
         "etats": [6, 1, 2],  # Neuf avec/sans étiquette + Très bon état
         "groupes_mots": [["ps5", "playstation 5"]],
         "exclus_specifiques": [
@@ -29,7 +32,7 @@ RECHERCHES_RESELL = [
     {
         "nom": "🎮 PS5 Digital Edition (Standard Fat ou Slim)",
         "query": "PS5 Digital",
-        "prix_max": 360,
+        "prix_max": 300,
         "etats": [6, 1, 2],
         "groupes_mots": [["ps5", "playstation 5"], ["digital", "digitale", "sans lecteur", "numerique"]],
         "exclus_specifiques": [
@@ -39,16 +42,16 @@ RECHERCHES_RESELL = [
     {
         "nom": "🎮 Manette PS5 DualSense (Neuve sous blister)",
         "query": "Manette PS5 DualSense",
-        "prix_max": 48,
+        "prix_max": 45,
         "etats": [6, 1],  # Neuf uniquement
         "groupes_mots": [["dualsense", "manette ps5"]],
         "exclus_specifiques": ["edge", "coque", "stick", "cable", "câble", "station", "chargeur", "silicone"],
     },
-    # --- NINTENDO SWITCH ---
+    # --- NINTENDO SWITCH (SEUILS RESSERRÉS) ---
     {
         "nom": "🎮 Nintendo Switch 2 (Console)",
         "query": "Nintendo Switch 2",
-        "prix_max": 330,
+        "prix_max": 270,
         "etats": [6, 1, 2],
         "groupes_mots": [["switch 2"]],
         "exclus_specifiques": ["coque", "pochette", "verre", "sacoche", "joy-con", "joycon", "manette", "jeu", "dock"],
@@ -56,7 +59,7 @@ RECHERCHES_RESELL = [
     {
         "nom": "🎮 Nintendo Switch OLED (Console)",
         "query": "Switch OLED",
-        "prix_max": 185,
+        "prix_max": 160,
         "etats": [6, 1, 2],
         "groupes_mots": [["switch"], ["oled"]],
         "exclus_specifiques": ["lite", "coque", "pochette", "verre", "sacoche", "joy-con", "joycon", "jeu", "dock"],
@@ -65,7 +68,7 @@ RECHERCHES_RESELL = [
     {
         "nom": "🎧 AirPods Pro 2 (Neufs sous blister)",
         "query": "AirPods Pro 2",
-        "prix_max": 145,
+        "prix_max": 140,
         "etats": [6, 1],  # Neuf uniquement
         "groupes_mots": [["airpods pro"]],
         "exclus_specifiques": ["coque", "etui", "étui", "boitier seul", "boîtier seul", "ecouteur droit", "ecouteur gauche", "embout"],
@@ -74,7 +77,7 @@ RECHERCHES_RESELL = [
     {
         "nom": "🧱 LEGO Star Wars / Technic / Icons (Gros sets neufs)",
         "query": "LEGO Star Wars neuf scelle",
-        "prix_max": 130,
+        "prix_max": 120,
         "etats": [6, 1],  # Neuf uniquement
         "groupes_mots": [["lego"], ["star wars", "technic", "icons"]],
         "exclus_specifiques": ["notice", "minifig", "figurine seule", "vrac", "sans boite", "sans boîte", "porte cle"],
@@ -144,7 +147,45 @@ def correspond_criteres(titre_norm, groupes_mots):
     return True
 
 
-def envoyer_discord(recherche, titre, prix, url, photo=""):
+def est_annonce_recente(item, maintenant_ts):
+    ts = item.get("created_at_ts")
+    if not ts and isinstance(item.get("photo"), dict):
+        ts = item["photo"].get("high_resolution", {}).get("timestamp")
+    if ts:
+        try:
+            age_secondes = maintenant_ts - float(ts)
+            if age_secondes > AGE_MAX_HEURES * 3600:
+                return False
+        except Exception:
+            pass
+    return True
+
+
+def verifier_vendeur(item):
+    """
+    Vérifie que le vendeur a au moins AVIS_MIN_VENDEUR avis et une note >= NOTE_MIN_VENDEUR / 5.
+    Retourne (est_valide, texte_badge_vendeur).
+    """
+    user = item.get("user")
+    if not isinstance(user, dict):
+        return True, "À vérifier sur l'annonce"
+
+    nb_avis = int(user.get("feedback_count") or 0)
+    reputation = user.get("feedback_reputation")  # Échelle Vinted de 0.0 à 1.0 (ex: 0.90 = 4.5/5)
+
+    if nb_avis < AVIS_MIN_VENDEUR:
+        return False, "0 avis"
+
+    if reputation is not None:
+        note_sur_5 = round(float(reputation) * 5, 1)
+        if note_sur_5 < NOTE_MIN_VENDEUR:
+            return False, f"{note_sur_5}/5 ({nb_avis} avis)"
+        return True, f"⭐ {note_sur_5}/5 ({nb_avis} avis)"
+
+    return True, f"{nb_avis} avis"
+
+
+def envoyer_discord(recherche, titre, prix, url, photo="", info_vendeur=""):
     if not DISCORD_WEBHOOK:
         return
     if url.startswith("/"):
@@ -153,15 +194,16 @@ def envoyer_discord(recherche, titre, prix, url, photo=""):
     prix_estime_ttc = prix * 1.05 + 5.50
 
     embed = {
-        "title": f"💎 [OPPORTUNITÉ] {titre} — {prix:.2f} €",
+        "title": f"💎 [NOUVEAU <1H] {titre} — {prix:.2f} €",
         "url": url,
         "color": 3447003,
         "fields": [
             {"name": "🎯 Catégorie", "value": recherche["nom"], "inline": False},
             {"name": "💰 Prix affiché", "value": f"**{prix:.2f} €** (Max : {recherche['prix_max']} €)", "inline": True},
             {"name": "🧾 Coût livré estimé", "value": f"~**{prix_estime_ttc:.2f} €**", "inline": True},
+            {"name": "👤 Vendeur", "value": info_vendeur or "Vérifié", "inline": True},
         ],
-        "footer": {"text": "Vinted Resell Sniper • Vérifie toujours les avis du vendeur"},
+        "footer": {"text": f"Vinted Resell Sniper • Posté < {AGE_MAX_HEURES}h • Note ≥ {NOTE_MIN_VENDEUR}/5"},
     }
     if photo:
         embed["thumbnail"] = {"url": photo}
@@ -172,6 +214,7 @@ def envoyer_discord(recherche, titre, prix, url, photo=""):
 def scanner():
     vus = charger_vus()
     nouveaux_vus = set(vus)
+    maintenant_ts = time.time()
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
@@ -223,7 +266,7 @@ def scanner():
             page.remove_listener("response", intercepter_reponse)
 
             if not items_interceptes:
-                cartes = page.locator('[data-testid*="grid-item"]').all()
+                cartes = page.locator('[data-testid*="grid-item"]').all()[:15]
                 for carte in cartes:
                     try:
                         lien_el = carte.locator('a[href*="/items/"]').first
@@ -261,6 +304,16 @@ def scanner():
                 if item_id in nouveaux_vus:
                     continue
 
+                nouveaux_vus.add(item_id)
+
+                if not est_annonce_recente(item, maintenant_ts):
+                    continue
+
+                vendeur_ok, info_vendeur = verifier_vendeur(item)
+                if not vendeur_ok:
+                    print(f"  -> Vendeur écarté ({info_vendeur}) : {item.get('title', '')[:40]}")
+                    continue
+
                 titre = item.get("title", "")
                 titre_norm = normaliser_texte(titre)
 
@@ -275,9 +328,8 @@ def scanner():
                 photo = item.get("photo", {}).get("url", "") if isinstance(item.get("photo"), dict) else ""
 
                 if prix_min <= prix <= r["prix_max"]:
-                    print(f"  -> OPPORTUNITÉ TROUVÉE : {titre} à {prix} €")
-                    envoyer_discord(r, titre, prix, item.get("url", ""), photo)
-                    nouveaux_vus.add(item_id)
+                    print(f"  -> OPPORTUNITÉ FIABLE (<1h) : {titre} à {prix} € ({info_vendeur})")
+                    envoyer_discord(r, titre, prix, item.get("url", ""), photo, info_vendeur)
                     time.sleep(1)
 
             time.sleep(1.5)
