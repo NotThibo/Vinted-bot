@@ -1,10 +1,8 @@
 name: Scan Vinted Pokemon
 
 on:
-  # Lancement automatique toutes les 10 minutes
   schedule:
     - cron: '*/10 * * * *'
-  # Permet de cliquer sur "Run workflow" manuellement ("Go")
   workflow_dispatch:
 
 permissions:
@@ -22,8 +20,10 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Installer les dépendances
-        run: pip install -r requirements.txt
+      - name: Installer les dépendances et Chromium
+        run: |
+          pip install -r requirements.txt
+          playwright install chromium --with-deps
 
       - name: Lancer le scan Vinted
         env:
