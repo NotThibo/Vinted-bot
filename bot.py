@@ -21,7 +21,7 @@ FORMAT_ETB = ["etb", "coffret dresseur", "elite trainer", "trainer box"]
 FORMAT_BUNDLE = ["bundle", "6 boosters", "six boosters"]
 
 # ==============================================================================
-# TA LISTE DE RECHERCHES (14 ITEMS, ÉDITION FRANÇAISE UNIQUEMENT)
+# TA LISTE DE RECHERCHES (13 ITEMS, ÉDITION FRANÇAISE UNIQUEMENT)
 # ==============================================================================
 RECHERCHES = [
     # --- UPC ---
@@ -86,12 +86,6 @@ RECHERCHES = [
         "query": "Evolutions Prismatiques",
         "prix_max": 50,
         "groupes_mots": [FORMAT_BUNDLE, ["prismatiq"]],
-    },
-    {
-        "nom": "Bundle Pokémon 151 (EV3.5 — 6 boosters)",
-        "query": "Pokemon 151",
-        "prix_max": 100,
-        "groupes_mots": [FORMAT_BUNDLE, ["151"]],
     },
     {
         "nom": "Bundle Héros Transcendants (6 boosters)",
