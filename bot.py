@@ -107,13 +107,28 @@ RECHERCHES = [
     },
 ]
 
-# Mots exclus : boîtes vides, accessoires, lots et produits en langue étrangère
+# Mots exclus : cartes à l'unité, gradation, boîtes vides, accessoires, autres séries et langues étrangères
 MOTS_EXCLUS = [
-    "vide", "empty", "sleeve", "protege", "protège", "booster seul",
-    "code", "online", "proxy", "carte seule", "promo seule", "dés", "jeton",
+    # Cartes à l'unité & gradation
+    "carte", "cartes", "card", "cards", "promo", "promos",
+    "psa", "pca", "ccc", "bgs", "cgc", "sgc", "gradee", "gradée",
+    "mint", "near mint", "nm", "holo", "reverse", "full art", "alt art",
+    "sar", "sir", "ar", "ir", "ur", "hr", "gold", "rainbow", "secretes", "secrete",
+    # Boîtes vides & accessoires
+    "vide", "empty", "sleeve", "sleeves", "protege", "protège", "booster seul",
+    "code", "codes", "online", "proxy", "dés", "des", "jeton", "jetons",
     "livret", "classeur", "affiche", "poster", "acrylique", "protection",
     "boitier", "boîtier", "display case", "tapis", "playmat", "pin's", "pins",
-    "lot", "lots",
+    "lot", "lots", "coffret vide", "boite vide",
+    # Autres séries non recherchées (évite les faux positifs)
+    "chaos ascendant", "nuit noire", "couronne stellaire", "etincelles deferlantes",
+    "fable nebuleuse", "mascarade crepusculaire", "forces temporelles",
+    "faille paradoxe", "flammes obsidiennes", "evolution a paldea",
+    "ecarlate et violet", "zenith supreme", "tempete argentee", "origine perdue",
+    "astres radieux", "stars etincelantes", "poing de fusion", "evolution celeste",
+    "regne de glace", "styles de combat", "destinees radieuses", "voltage eclatant",
+    "la voie du maitre", "tenebres embrasees", "clash des rebelles",
+    # Langues étrangères
     "english", "anglais", "anglaise", "eng", "en",
     "us", "uk", "version anglaise", "version us",
     "japonais", "japonaise", "jap", "jpn", "jp",
@@ -157,23 +172,40 @@ def normaliser_texte(texte):
         "à": "a", "â": "a", "î": "i", "ï": "i",
         "ô": "o", "ù": "u", "û": "u", "ç": "c",
     }
-    t = re.sub(r"[^a-z0-9éèêëàâîïôùûüç-]+", " ", texte.lower())
+    t = re.sub(r"[^a-z0-9éèêëàâîïôùûüç/-]+", " ", texte.lower())
     for k, v in remplacements.items():
         t = t.replace(k, v)
     return f" {t.strip()} "
 
 
+def est_carte_a_lunite(titre_norm):
+    """Détecte les numéros de cartes (ex: 229/182, #229, ou numéro isolé type 'sulfura ex 229')."""
+    # Format fraction type 229/182 ou 045/197
+    if re.search(r"\b\d{1,3}/\d{1,3}\b", titre_norm):
+        return True
+    # Format numéro à 3 chiffres isolé (hors 151, 30e, etc.)
+    for match in re.finditer(r"\b(\d{3})\b", titre_norm):
+        num = match.group(1)
+        if num not in ("151",):
+            return True
+    return False
+
+
 def contient_mot_exclu(titre_norm):
+    if est_carte_a_lunite(titre_norm):
+        return True
+    titre_sans_slash = titre_norm.replace("/", " ")
     for mot in MOTS_EXCLUS:
         mot_norm = normaliser_texte(mot).strip()
-        if mot_norm and f" {mot_norm} " in titre_norm:
+        if mot_norm and f" {mot_norm} " in titre_sans_slash:
             return True
     return False
 
 
 def correspond_criteres(titre_norm, groupes_mots):
+    titre_sans_slash = titre_norm.replace("/", " ")
     for groupe in groupes_mots:
-        if not any(normaliser_texte(variante).strip() in titre_norm for variante in groupe):
+        if not any(normaliser_texte(variante).strip() in titre_sans_slash for variante in groupe):
             return False
     return True
 
@@ -195,7 +227,6 @@ def evaluer_offre(recherche, titre_norm, prix, item):
     remise_pct = max(0.0, ((prix_max - prix) / prix_max) * 100)
     economie_eur = max(0.0, prix_max - prix)
 
-    # --- 1. Indice de fiabilité (base 75/100) ---
     score = 75
     raisons = []
     risque_detecte = False
@@ -238,7 +269,6 @@ def evaluer_offre(recherche, titre_norm, prix, item):
 
     score = max(10, min(100, score))
 
-    # --- 2. Choix de la couleur et du badge ---
     if risque_detecte or score < 60:
         couleur = 15105570  # Orange (#E67E22)
         badge = "⚠️ À VÉRIFIER (Reconditionné / Ouvert / Vigilance)"
@@ -278,7 +308,7 @@ def envoyer_discord(recherche, titre, prix, url, photo="", item=None):
     analyse = evaluer_offre(recherche, titre_norm, prix, item)
 
     prix_estime_ttc = prix * 1.05 + 5.20
-    seuil_revente_urssaf = prix_estime_ttc * 1.14  # Seuil +14 % pour couvrir les charges
+    seuil_revente_urssaf = prix_estime_ttc * 1.14
 
     alertes_txt = ""
     if analyse["raisons"]:
