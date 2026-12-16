@@ -34,6 +34,7 @@ jobs:
       - name: Lancer le scan Vinted en continu (20 min)
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          DISCORD_WEBHOOK_LOGS: ${{ secrets.DISCORD_WEBHOOK_LOGS }}
         run: |
           FIN=$((SECONDS + 1200))
           while [ $SECONDS -lt $FIN ]; do
@@ -56,3 +57,6 @@ jobs:
               sleep 90
             fi
           done
+
+          echo "=== Envoi du bilan de session sur Discord ==="
+          python bot.py --bilan || true
