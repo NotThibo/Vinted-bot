@@ -48,7 +48,9 @@ jobs:
             if ! git diff --staged --quiet; then
               git commit -m "chore: update seen items"
               for i in 1 2 3; do
-                git pull --rebase --autostash && git push && break || sleep 3
+                git fetch origin main
+                git merge -X ours origin/main -m "chore: merge seen.json" || true
+                git push && break || sleep 3
               done
             fi
 
