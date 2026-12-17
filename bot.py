@@ -121,7 +121,8 @@ MOTS_EXCLUS = [
     "boitier", "boîtier", "display case", "tapis", "playmat", "pin's", "pins",
     "coffret vide", "boite vide",
     # Autres séries non recherchées
-    "chaos ascendant", "nuit noire", "couronne stellaire", "etincelles deferlantes",
+    "chaos ascendant", "equilibre parfait", "regne delta",
+    "nuit noire", "couronne stellaire", "etincelles deferlantes",
     "fable nebuleuse", "mascarade crepusculaire", "forces temporelles",
     "faille paradoxe", "flammes obsidiennes", "evolution a paldea",
     "zenith supreme", "tempete argentee", "origine perdue",
