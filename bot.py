@@ -11,7 +11,7 @@ DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK")
 DISCORD_WEBHOOK_LOGS = os.environ.get("DISCORD_WEBHOOK_LOGS")
 SEEN_FILE = "seen.json"
 STATS_FILE = "stats_session.json"
-RATIO_PLANCHER = 0.50  # Anti-arnaque : ignore tout ce qui est à moins de 50 % du seuil max
+RATIO_PLANCHER = 0.40  # Anti-arnaque : ignore tout ce qui est à moins de 40 % du seuil max
 
 # ==============================================================================
 # SYNONYMES POUR ÉLARGIR LA DÉTECTION (UPC, ETB, BUNDLE)
@@ -107,37 +107,44 @@ RECHERCHES = [
     },
 ]
 
-# Mots exclus : cartes à l'unité, gradation, boîtes vides, accessoires, autres séries et langues étrangères
+# Mots exclus (allégés pour ne plus bloquer les vraies annonces françaises)
 MOTS_EXCLUS = [
     # Cartes à l'unité & gradation
     "carte", "cartes", "card", "cards", "promo", "promos",
     "psa", "pca", "ccc", "bgs", "cgc", "sgc", "gradee", "gradée",
-    "mint", "near mint", "nm", "holo", "reverse", "full art", "alt art",
-    "sar", "sir", "ar", "ir", "ur", "hr", "gold", "rainbow", "secretes", "secrete",
+    "mint", "near mint", "holo", "reverse", "full art", "alt art",
+    "sar", "sir", "rainbow", "secrete", "secretes",
     # Boîtes vides & accessoires
     "vide", "empty", "sleeve", "sleeves", "protege", "protège", "booster seul",
-    "code", "codes", "online", "proxy", "dés", "des", "jeton", "jetons",
+    "code", "codes", "online", "proxy", "jeton", "jetons",
     "livret", "classeur", "affiche", "poster", "acrylique", "protection",
     "boitier", "boîtier", "display case", "tapis", "playmat", "pin's", "pins",
-    "lot", "lots", "coffret vide", "boite vide",
-    # Autres séries non recherchées (évite les faux positifs)
+    "coffret vide", "boite vide",
+    # Autres séries non recherchées
     "chaos ascendant", "nuit noire", "couronne stellaire", "etincelles deferlantes",
     "fable nebuleuse", "mascarade crepusculaire", "forces temporelles",
     "faille paradoxe", "flammes obsidiennes", "evolution a paldea",
-    "ecarlate et violet", "zenith supreme", "tempete argentee", "origine perdue",
+    "zenith supreme", "tempete argentee", "origine perdue",
     "astres radieux", "stars etincelantes", "poing de fusion", "evolution celeste",
     "regne de glace", "styles de combat", "destinees radieuses", "voltage eclatant",
     "la voie du maitre", "tenebres embrasees", "clash des rebelles",
-    # Langues étrangères
-    "english", "anglais", "anglaise", "eng", "en",
-    "us", "uk", "version anglaise", "version us",
+    # Langues étrangères (sans les mots français "en", "de", "it", "es", "des")
+    "english", "anglais", "anglaise", "eng",
+    "version anglaise", "version us", "version uk",
     "japonais", "japonaise", "jap", "jpn", "jp",
-    "coreen", "coréen", "coreenne", "coréenne", "kr", "kor",
-    "espagnol", "espagnole", "esp", "es", "spanish",
-    "italien", "italienne", "ita", "it", "italian",
-    "allemand", "allemande", "ger", "deu", "de", "german", "deutsch",
-    "neerlandais", "néerlandais", "nl", "dutch",
-    "chinois", "cn", "chinese"
+    "coreen", "coréen", "coreenne", "coréenne", "kor",
+    "espagnol", "espagnole", "esp", "spanish",
+    "italien", "italienne", "ita", "italian",
+    "allemand", "allemande", "ger", "deu", "german", "deutsch",
+    "neerlandais", "néerlandais", "dutch",
+    "chinois", "chinese"
+]
+
+# Spam / parrainages bancaires (vérifiés dans le TITRE et la DESCRIPTION)
+MOTS_SPAM_DESCRIPTION = [
+    "boursorama", "boursobank", "bourso", "parrainage", "parrain",
+    "filleul", "fortuneo", "bforbank", "hello bank", "revolut",
+    "n26", "monabanq", "banque en ligne", "prime bancaire"
 ]
 
 # Mots qui appliquent un gros malus (-50 pts) sans bloquer l'envoi
@@ -179,14 +186,20 @@ def normaliser_texte(texte):
 
 
 def est_carte_a_lunite(titre_norm):
-    """Détecte les numéros de cartes (ex: 229/182, #229, ou numéro isolé type 'sulfura ex 229')."""
-    # Format fraction type 229/182 ou 045/197
+    """Détecte uniquement les vrais numéros de cartes (ex: 229/182, 045/197)."""
     if re.search(r"\b\d{1,3}/\d{1,3}\b", titre_norm):
         return True
-    # Format numéro à 3 chiffres isolé (hors 151, 30e, etc.)
-    for match in re.finditer(r"\b(\d{3})\b", titre_norm):
-        num = match.group(1)
-        if num not in ("151",):
+    return False
+
+
+def contient_spam_parrainage(texte):
+    """Vérifie la présence de mots-clés Boursobank / parrainage dans le titre ou la description."""
+    if not texte:
+        return False
+    texte_norm = normaliser_texte(str(texte))
+    for mot in MOTS_SPAM_DESCRIPTION:
+        mot_norm = normaliser_texte(mot).strip()
+        if mot_norm and mot_norm in texte_norm:
             return True
     return False
 
@@ -509,7 +522,12 @@ def scanner():
                     continue
 
                 titre = item.get("title", "")
+                description = item.get("description", "") or ""
                 titre_norm = normaliser_texte(titre)
+
+                if contient_spam_parrainage(titre) or contient_spam_parrainage(description):
+                    c_exclues_mots += 1
+                    continue
 
                 if contient_mot_exclu(titre_norm):
                     c_exclues_mots += 1
